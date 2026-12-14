@@ -17,6 +17,12 @@ Thumbs.db
 .scratch/
 tmp/
 
+# Terraform state and local plugin cache
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
 # Explicitly keep proof runs and evidence artifacts tracked
 !proof/
 !proof/runs/
