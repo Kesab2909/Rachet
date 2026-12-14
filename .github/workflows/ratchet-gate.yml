@@ -29,12 +29,33 @@ jobs:
       - name: Build static Ratchet binary
         run: make build
 
+      - name: Run zizmor SARIF scan
+        id: zizmor
+        shell: bash
+        run: |
+          set -euo pipefail
+          pipx install zizmor==1.5.2
+          set +e
+          zizmor --format sarif . > zizmor.sarif
+          rc=$?
+          set -e
+          echo "zizmor exited with code ${rc}"
+          if [[ -s zizmor.sarif ]]; then
+            echo "inputs=zizmor=zizmor.sarif" >> "$GITHUB_OUTPUT"
+            echo "tool_statuses=zizmor=ok" >> "$GITHUB_OUTPUT"
+          else
+            echo "inputs=" >> "$GITHUB_OUTPUT"
+            echo "tool_statuses=zizmor=failed" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Run Ratchet composite action against self
         uses: ./action
         with:
           version: 'local'
           binary_path: './bin/ratchet'
           target: ${{ github.base_ref || 'main' }}
+          inputs: ${{ steps.zizmor.outputs.inputs }}
+          tool_statuses: ${{ steps.zizmor.outputs.tool_statuses }}
           receipt_out: 'ratchet-receipt.json'
           sarif_out: 'ratchet.sarif'
           annotations: 'true'
