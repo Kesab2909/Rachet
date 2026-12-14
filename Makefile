@@ -43,7 +43,7 @@ fuzz:
 	fi
 
 proof: build
-	./proof/run_proof.sh
+	bash ./proof/run_proof.sh
 
 release-check: lint test build proof
 	./bin/ratchet version --json
