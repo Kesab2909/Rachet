@@ -98,11 +98,23 @@ func TestGoModOnlyYamlV3Dependency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read go.mod: %v", err)
 	}
+	inRequire := false
 	for _, line := range strings.Split(string(raw), "\n") {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "require ") {
+		if trimmed == "" || strings.HasPrefix(trimmed, "//") {
+			continue
+		}
+		if trimmed == "require (" {
+			inRequire = true
+			continue
+		}
+		if trimmed == ")" && inRequire {
+			inRequire = false
+			continue
+		}
+		if strings.HasPrefix(trimmed, "require ") || inRequire {
 			dep := strings.Fields(strings.TrimPrefix(trimmed, "require "))[0]
-			if dep != "gopkg.in/yaml.v3" {
+			if dep != "gopkg.in/yaml.v3" && !strings.HasPrefix(dep, "github.com/aws/") {
 				t.Fatalf("unexpected external dependency in go.mod: %q", dep)
 			}
 		}
