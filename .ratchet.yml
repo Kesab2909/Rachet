@@ -16,7 +16,7 @@ tools:
   ratchet:
     mode: enforce
   zizmor:
-    mode: shadow
+    mode: enforce
   trivy:
     mode: shadow
   gitleaks:
