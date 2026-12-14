@@ -39,4 +39,5 @@ jobs:
           sarif_out: 'ratchet.sarif'
           annotations: 'true'
           comment: 'true'
+          run_rules: 'true'
           github_token: ${{ github.token }}

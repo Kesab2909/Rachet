@@ -75,6 +75,10 @@ inputs:
     description: 'Upload filtered ratchet.sarif to GitHub Code Scanning (true|false).'
     required: false
     default: 'false'
+  run_rules:
+    description: 'Evaluate Ratchet built-in rule pack during check (true|false).'
+    required: false
+    default: 'true'
   github_token:
     description: 'GitHub token used for PR comment upserts.'
     required: false
@@ -172,6 +176,7 @@ runs:
         INPUT_SARIF_OUT: ${{ inputs.sarif_out }}
         INPUT_ANNOTATIONS: ${{ inputs.annotations }}
         INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_RUN_RULES: ${{ inputs.run_rules }}
         GITHUB_TOKEN: ${{ inputs.github_token }}
         INPUT_EVENT_NAME: ${{ github.event_name }}
         INPUT_PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -204,6 +209,9 @@ runs:
         fi
         if [[ "$INPUT_ANNOTATIONS" == "true" ]]; then
           args+=("--annotations")
+        fi
+        if [[ "$INPUT_RUN_RULES" == "true" ]]; then
+          args+=("--run-rules")
         fi
         if [[ "$INPUT_COMMENT" == "true" && -n "$INPUT_PR_NUMBER" ]]; then
           args+=("--comment" "--pr-number" "$INPUT_PR_NUMBER" "--pr-author" "$INPUT_PR_AUTHOR")

@@ -77,6 +77,7 @@ func runCheck(args []string, stdout, stderr io.Writer) model.ExitCode {
 		prAuthorFlag          string
 		actorFlag             string
 		runURLFlag            string
+		runRulesFlag          bool
 		jsonFlag              bool
 	)
 
@@ -108,6 +109,7 @@ func runCheck(args []string, stdout, stderr io.Writer) model.ExitCode {
 	fs.StringVar(&prAuthorFlag, "pr-author", "", "pull request author username")
 	fs.StringVar(&actorFlag, "actor", "", "CI actor username")
 	fs.StringVar(&runURLFlag, "run-url", "", "CI workflow run URL")
+	fs.BoolVar(&runRulesFlag, "run-rules", false, "evaluate built-in Ratchet rules pack")
 	fs.BoolVar(&jsonFlag, "json", false, "print full JSON receipt to stdout")
 
 	if err := fs.Parse(args); err != nil {
@@ -329,7 +331,7 @@ func runCheck(args []string, stdout, stderr io.Writer) model.ExitCode {
 		}
 	}
 
-	toolRuns, err := buildCheckToolRuns(repo.Root(), pol, limits, inputs, explicitStatuses, explicitVersions)
+	toolRuns, err := buildCheckToolRuns(repo.Root(), pol, limits, inputs, explicitStatuses, explicitVersions, runRulesFlag)
 	if err != nil {
 		return failCheck(stdout, stderr, jsonFlag, model.ExitScannerError, err.Error())
 	}
@@ -481,6 +483,7 @@ func buildCheckToolRuns(
 	inputs []toolInputSpec,
 	explicitStatuses map[string]model.ScannerStatus,
 	explicitVersions map[string]string,
+	runRules bool,
 ) ([]engine.ToolRunInput, error) {
 	baseOpts := ingest.DefaultParseOptions(repoRoot, limits)
 
@@ -533,9 +536,14 @@ func buildCheckToolRuns(
 		run.Findings = append(run.Findings, parsed.Findings...)
 	}
 
-	if pol.RulePackConfig().AnyEnabled() {
+	ruleCfg := pol.RulePackConfig()
+	if runRules && !ruleCfg.AnyEnabled() {
+		ruleCfg.R001.Enabled = true
+		ruleCfg.R004.Enabled = true
+	}
+	if ruleCfg.AnyEnabled() {
 		run := ensureRun("ratchet")
-		sarifBytes, err := rules.EvaluateToSARIF(repoRoot, pol.RulePackConfig())
+		sarifBytes, err := rules.EvaluateToSARIF(repoRoot, ruleCfg)
 		if err != nil {
 			run.Status = model.ScannerFailed
 			run.ErrorDetail = fmt.Sprintf("built-in rules evaluation failed: %v", err)
