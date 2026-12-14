@@ -270,7 +270,10 @@ func runCheck(args []string, stdout, stderr io.Writer) model.ExitCode {
 		if err != nil {
 			return failCheck(stdout, stderr, jsonFlag, model.ExitIntegrityFail, fmt.Sprintf("failed to read HEAD baseline: %v", err))
 		}
-		if headExists && !bytes.Equal(rawHeadBaseline, rawTargetBaseline) && !bytes.Equal(rawHeadBaseline, rawMergeBaseBaseline) {
+		if !headExists {
+			return failCheck(stdout, stderr, jsonFlag, model.ExitIntegrityFail, fmt.Sprintf("PR deleted required baseline %q", baselinePathFlag))
+		}
+		if !bytes.Equal(rawHeadBaseline, rawTargetBaseline) && !bytes.Equal(rawHeadBaseline, rawMergeBaseBaseline) {
 			parsedPR, err := baseline.ParseAndVerifyBaseline(rawHeadBaseline, limits.MaxSARIFBytes)
 			if err != nil {
 				return failCheck(stdout, stderr, jsonFlag, baseline.ExitCodeForError(err), fmt.Sprintf("PR baseline verification failed: %v", err))

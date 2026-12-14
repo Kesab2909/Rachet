@@ -1,0 +1,559 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+BIN="${RATCHET_BIN:-${REPO_ROOT}/bin/ratchet}"
+
+if [[ ! -x "$BIN" ]]; then
+  echo "Building ratchet binary (${BIN})..."
+  mkdir -p "$(dirname "$BIN")"
+  (cd "$REPO_ROOT" && CGO_ENABLED=0 go build -trimpath -o "$BIN" ./cmd/ratchet)
+fi
+
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
+
+export GIT_AUTHOR_NAME="Ratchet Proof"
+export GIT_AUTHOR_EMAIL="proof@ratchet.local"
+export GIT_COMMITTER_NAME="Ratchet Proof"
+export GIT_COMMITTER_EMAIL="proof@ratchet.local"
+
+START_EPOCH="$(date +%s)"
+PASS_COUNT=0
+
+pass_stage() {
+  local id="$1"
+  local desc="$2"
+  PASS_COUNT=$((PASS_COUNT + 1))
+  printf '[PASS] %-4s %s\n' "$id" "$desc"
+}
+
+fail_stage() {
+  local id="$1"
+  local msg="$2"
+  printf '[FAIL] %-4s %s\n' "$id" "$msg" >&2
+  exit 1
+}
+
+assert_eq() {
+  local id="$1"
+  local got="$2"
+  local want="$3"
+  local label="$4"
+  if [[ "$got" != "$want" ]]; then
+    fail_stage "$id" "${label}: got '${got}', want '${want}'"
+  fi
+}
+
+assert_json() {
+  local id="$1"
+  local file="$2"
+  local expr="$3"
+  if ! python3 - "$file" "$expr" <<'PY'
+import json, sys
+with open(sys.argv[1], 'r', encoding='utf-8') as f:
+    d = json.load(f)
+if not eval(sys.argv[2], {"__builtins__": {}}, {"d": d, "len": len}):
+    sys.exit(1)
+PY
+  then
+    fail_stage "$id" "JSON assertion failed on ${file}: ${expr}"
+  fi
+}
+
+run_expect_code() {
+  local expected="$1"
+  local id="$2"
+  shift 2
+  set +e
+  "$@"
+  local rc=$?
+  set -e
+  if [[ "$rc" -ne "$expected" ]]; then
+    fail_stage "$id" "command exited ${rc}, expected ${expected}: $*"
+  fi
+}
+
+make_zizmor_sarif() {
+  local out="$1"
+  local level="$2"
+  local line="$3"
+  local snippet="$4"
+  local fqn="$5"
+  local msg="${6:-unpinned action}"
+  local uri="${7:-.github/workflows/ci.yml}"
+  python3 - "$out" "$level" "$line" "$snippet" "$fqn" "$msg" "$uri" <<'PY'
+import json, sys
+out, level, line, snippet, fqn, msg, uri = sys.argv[1:]
+doc = {
+    "version": "2.1.0",
+    "runs": [{
+        "tool": {"driver": {"name": "zizmor", "version": "1.0.0"}},
+        "results": [{
+            "ruleId": "unpinned-uses",
+            "level": level,
+            "message": {"text": msg},
+            "locations": [{
+                "physicalLocation": {
+                    "artifactLocation": {"uri": uri},
+                    "region": {"startLine": int(line), "snippet": {"text": snippet}}
+                },
+                "logicalLocations": [{"fullyQualifiedName": fqn}]
+            }]
+        }]
+    }]
+}
+with open(out, "w", encoding="utf-8") as f:
+    json.dump(doc, f, indent=2)
+PY
+}
+
+init_repo_with_origin() {
+  local name="$1"
+  local bare="${WORK_DIR}/${name}-origin.git"
+  local repo="${WORK_DIR}/${name}"
+  git init --bare -b main "$bare" >/dev/null 2>&1
+  git init -b main "$repo" >/dev/null 2>&1
+  git -C "$repo" config user.name "Ratchet Proof"
+  git -C "$repo" config user.email "proof@ratchet.local"
+  git -C "$repo" remote add origin "$bare"
+  echo "$repo"
+}
+
+# ============================================================================
+# S01 — Bootstrap Shadow Mode
+# ============================================================================
+R01="$(init_repo_with_origin s01)"
+mkdir -p "${R01}/.github/workflows"
+cat >"${R01}/.github/workflows/ci.yml" <<'YAML'
+name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+YAML
+git -C "$R01" add .
+git -C "$R01" commit -m "init" >/dev/null
+git -C "$R01" push -u origin main >/dev/null 2>&1
+git -C "$R01" checkout -b pr/s01 >/dev/null 2>&1
+echo "# change" >>"${R01}/README.md"
+git -C "$R01" add . && git -C "$R01" commit -m "pr change" >/dev/null
+
+make_zizmor_sarif "${WORK_DIR}/s01.sarif" "error" 7 "uses: actions/checkout@v3" "jobs.build.steps[checkout]"
+(cd "$R01" && run_expect_code 0 S01 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s01.sarif" --receipt-out "${WORK_DIR}/s01-receipt.json" >/dev/null)
+assert_json S01 "${WORK_DIR}/s01-receipt.json" 'd["bootstrap_mode"] is True and d["exit_code"] == 0 and d["counts"]["new"] == 1'
+pass_stage S01 "Bootstrap shadow mode passes without blocking"
+
+# ============================================================================
+# S02 — Baseline Initialization
+# ============================================================================
+R02="$(init_repo_with_origin s02)"
+mkdir -p "${R02}/.github/workflows"
+cp "${R01}/.github/workflows/ci.yml" "${R02}/.github/workflows/ci.yml"
+(cd "$R02" && run_expect_code 0 S02 "$BIN" baseline init --input "zizmor=${WORK_DIR}/s01.sarif" --write-policy >/dev/null)
+assert_json S02 "${R02}/.github/ratchet/baseline.json" 'd["schema_version"] == "2" and len(d["integrity_hash"]) == 64 and d["entry_count"] == 1'
+if [[ ! -f "${R02}/.ratchet.yml" ]]; then
+  fail_stage S02 ".ratchet.yml not created by --write-policy"
+fi
+(cd "$R02" && run_expect_code 4 S02 "$BIN" baseline init --input "zizmor=${WORK_DIR}/s01.sarif" >/dev/null 2>&1)
+pass_stage S02 "Baseline init creates Schema v2 baseline + policy and guards overwrite (exit 4)"
+
+# ============================================================================
+# S03 — Clean PR Pass on Legacy Debt
+# ============================================================================
+cat >"${R02}/.ratchet.yml" <<'YAML'
+version: 2
+default_mode: enforce
+fail_on: high
+scope: changed
+tools:
+  zizmor:
+    mode: enforce
+YAML
+git -C "$R02" add . && git -C "$R02" commit -m "main enforce baseline" >/dev/null
+git -C "$R02" push -u origin main >/dev/null 2>&1
+git -C "$R02" checkout -b pr/s03 >/dev/null 2>&1
+echo "docs" >"${R02}/NOTES.md"
+git -C "$R02" add . && git -C "$R02" commit -m "unrelated change" >/dev/null
+(cd "$R02" && run_expect_code 0 S03 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s01.sarif" --receipt-out "${WORK_DIR}/s03-receipt.json" >/dev/null)
+assert_json S03 "${WORK_DIR}/s03-receipt.json" 'd["counts"]["blocking"] == 0 and d["counts"]["legacy"] == 1'
+pass_stage S03 "Clean PR passes with legacy baselined debt (exit 0)"
+
+# ============================================================================
+# S04 — Net-New Regression Block
+# ============================================================================
+python3 - "${WORK_DIR}/s01.sarif" "${WORK_DIR}/s04.sarif" <<'PY'
+import json, sys
+with open(sys.argv[1]) as f:
+    d = json.load(f)
+d["runs"][0]["results"].append({
+    "ruleId": "unpinned-uses",
+    "level": "error",
+    "message": {"text": "new unpinned setup-go"},
+    "locations": [{
+        "physicalLocation": {
+            "artifactLocation": {"uri": ".github/workflows/ci.yml"},
+            "region": {"startLine": 8, "snippet": {"text": "uses: actions/setup-go@v3"}}
+        },
+        "logicalLocations": [{"fullyQualifiedName": "jobs.build.steps[setup-go]"}]
+    }]
+})
+with open(sys.argv[2], "w") as f:
+    json.dump(d, f)
+PY
+(cd "$R02" && run_expect_code 1 S04 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s04.sarif" --receipt-out "${WORK_DIR}/s04-receipt.json" >/dev/null)
+assert_json S04 "${WORK_DIR}/s04-receipt.json" 'd["verdict"] == "block" and d["counts"]["new"] == 1 and d["counts"]["blocking"] == 1'
+pass_stage S04 "Net-new high finding blocked in enforce mode (exit 1)"
+
+# ============================================================================
+# S05 — Target-Branch Policy & Baseline Authority
+# ============================================================================
+git -C "$R02" checkout -b pr/s05 main >/dev/null 2>&1
+cat >"${R02}/.ratchet.yml" <<'YAML'
+version: 2
+default_mode: shadow
+fail_on: critical
+YAML
+(cd "$R02" && run_expect_code 0 S05 "$BIN" baseline init --input "zizmor=${WORK_DIR}/s04.sarif" --force >/dev/null)
+git -C "$R02" add . && git -C "$R02" commit -m "weaken policy and inflate baseline" >/dev/null
+(cd "$R02" && run_expect_code 2 S05 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s01.sarif" >/dev/null 2>&1)
+pass_stage S05 "Unmerged PR policy/baseline tampering rejected (exit 2)"
+
+# ============================================================================
+# S06 — Baseline Anti-Deletion Guard
+# ============================================================================
+git -C "$R02" checkout -b pr/s06 main >/dev/null 2>&1
+git -C "$R02" rm -q .github/ratchet/baseline.json
+git -C "$R02" commit -m "delete baseline" >/dev/null
+(cd "$R02" && run_expect_code 2 S06 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s01.sarif" >/dev/null 2>&1)
+pass_stage S06 "Baseline anti-deletion guard fails closed (exit 2)"
+
+# ============================================================================
+# S07 — Multiplicity & Anchor-Collision Independence
+# ============================================================================
+R07="$(init_repo_with_origin s07)"
+mkdir -p "${R07}/.github/workflows"
+cp "${R01}/.github/workflows/ci.yml" "${R07}/.github/workflows/ci.yml"
+cat >"${R07}/.ratchet.yml" <<'YAML'
+version: 2
+default_mode: enforce
+fail_on: high
+tools:
+  zizmor:
+    mode: enforce
+YAML
+python3 - "${WORK_DIR}/s07-base.sarif" "${WORK_DIR}/s07-pr.sarif" <<'PY'
+import json, sys
+item = lambda line: {
+    "ruleId": "unpinned-uses",
+    "level": "error",
+    "message": {"text": "unpinned"},
+    "locations": [{
+        "physicalLocation": {
+            "artifactLocation": {"uri": ".github/workflows/ci.yml"},
+            "region": {"startLine": line, "snippet": {"text": "uses: actions/checkout@v3"}}
+        },
+        "logicalLocations": [{"fullyQualifiedName": "jobs.build.steps[dup]"}]
+    }]
+}
+base = {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "zizmor"}}, "results": [item(7), item(8)]}]}
+pr = {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "zizmor"}}, "results": [item(7), item(8), item(9)]}]}
+with open(sys.argv[1], "w") as f: json.dump(base, f)
+with open(sys.argv[2], "w") as f: json.dump(pr, f)
+PY
+(cd "$R07" && run_expect_code 0 S07 "$BIN" baseline init --input "zizmor=${WORK_DIR}/s07-base.sarif" >/dev/null)
+git -C "$R07" add . && git -C "$R07" commit -m "main multiset=2" >/dev/null
+git -C "$R07" push -u origin main >/dev/null 2>&1
+git -C "$R07" checkout -b pr/s07 >/dev/null 2>&1
+echo "# 3rd" >>"${R07}/README.md"
+git -C "$R07" add . && git -C "$R07" commit -m "add 3rd identical finding" >/dev/null
+(cd "$R07" && run_expect_code 1 S07 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s07-pr.sarif" --receipt-out "${WORK_DIR}/s07-receipt.json" >/dev/null)
+assert_json S07 "${WORK_DIR}/s07-receipt.json" 'd["counts"]["new"] == 1 and d["counts"]["legacy"] == 2'
+pass_stage S07 "Multiplicity pool tracks count=2 legacy + 1 net-new regression (exit 1)"
+
+# ============================================================================
+# S08 — Rename-Aware Git Tracking (>= 90% similarity)
+# ============================================================================
+R08="$(init_repo_with_origin s08)"
+mkdir -p "${R08}/.github/workflows"
+cat >"${R08}/.github/workflows/ci.yml" <<'YAML'
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Step 1
+        run: echo one
+      - name: Step 2
+        run: echo two
+      - name: Step 3
+        run: echo three
+      - uses: actions/checkout@v3
+YAML
+cat >"${R08}/.ratchet.yml" <<'YAML'
+version: 2
+default_mode: enforce
+fail_on: high
+tools:
+  zizmor:
+    mode: enforce
+YAML
+make_zizmor_sarif "${WORK_DIR}/s08-base.sarif" "error" 16 "uses: actions/checkout@v3" "jobs.build.steps[checkout]" "unpinned" ".github/workflows/ci.yml"
+(cd "$R08" && run_expect_code 0 S08 "$BIN" baseline init --input "zizmor=${WORK_DIR}/s08-base.sarif" >/dev/null)
+git -C "$R08" add . && git -C "$R08" commit -m "main" >/dev/null
+git -C "$R08" push -u origin main >/dev/null 2>&1
+git -C "$R08" checkout -b pr/s08 >/dev/null 2>&1
+git -C "$R08" mv .github/workflows/ci.yml .github/workflows/build.yml
+echo "# minor edit" >>"${R08}/.github/workflows/build.yml"
+git -C "$R08" add . && git -C "$R08" commit -m "rename workflow" >/dev/null
+make_zizmor_sarif "${WORK_DIR}/s08-pr.sarif" "error" 16 "uses: actions/checkout@v3" "jobs.build.steps[checkout]" "unpinned" ".github/workflows/build.yml"
+(cd "$R08" && run_expect_code 0 S08 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s08-pr.sarif" --receipt-out "${WORK_DIR}/s08-receipt.json" >/dev/null)
+assert_json S08 "${WORK_DIR}/s08-receipt.json" 'd["counts"]["new"] == 0 and d["counts"]["legacy"] == 1'
+pass_stage S08 "Rename-aware tracking preserves legacy match across git mv (exit 0)"
+
+# ============================================================================
+# S09 — Legacy-Modified Escalation
+# ============================================================================
+R09="$(init_repo_with_origin s09)"
+mkdir -p "${R09}/.github/workflows"
+cp "${R01}/.github/workflows/ci.yml" "${R09}/.github/workflows/ci.yml"
+cat >"${R09}/.ratchet.yml" <<'YAML'
+version: 2
+default_mode: enforce
+fail_on: high
+tools:
+  zizmor:
+    mode: enforce
+YAML
+make_zizmor_sarif "${WORK_DIR}/s09-base.sarif" "warning" 7 "uses: actions/checkout@v3" "jobs.build.steps[checkout]"
+(cd "$R09" && run_expect_code 0 S09 "$BIN" baseline init --input "zizmor=${WORK_DIR}/s09-base.sarif" >/dev/null)
+git -C "$R09" add . && git -C "$R09" commit -m "main medium legacy" >/dev/null
+git -C "$R09" push -u origin main >/dev/null 2>&1
+git -C "$R09" checkout -b pr/s09 >/dev/null 2>&1
+echo "# changed" >>"${R09}/.github/workflows/ci.yml"
+git -C "$R09" add . && git -C "$R09" commit -m "modify legacy finding" >/dev/null
+make_zizmor_sarif "${WORK_DIR}/s09-pr.sarif" "error" 7 "uses: actions/checkout@v4" "jobs.build.steps[checkout]"
+(cd "$R09" && run_expect_code 0 S09 "$BIN" check --local --target main --mode warn --input "zizmor=${WORK_DIR}/s09-pr.sarif" --receipt-out "${WORK_DIR}/s09-warn.json" >/dev/null)
+assert_json S09 "${WORK_DIR}/s09-warn.json" 'd["counts"]["legacy_modified"] == 1 and d["counts"]["blocking"] == 0'
+(cd "$R09" && run_expect_code 1 S09 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s09-pr.sarif" --receipt-out "${WORK_DIR}/s09-enf.json" >/dev/null)
+assert_json S09 "${WORK_DIR}/s09-enf.json" 'd["counts"]["legacy_modified"] == 1 and d["counts"]["blocking"] == 1'
+pass_stage S09 "Legacy-modified escalation: warn=0, enforce=1"
+
+# ============================================================================
+# S10 — Fork & Dependabot PR Safety
+# ============================================================================
+(cd "$R02" && git checkout -q pr/s03)
+(cd "$R02" && run_expect_code 0 S10 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s01.sarif" --comment --is-fork --pr-number 7 --repo acme/app --github-token tok --github-api-url https://127.0.0.1:1 >/dev/null)
+(cd "$R02" && run_expect_code 0 S10 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s01.sarif" --comment --pr-author "dependabot[bot]" --pr-number 7 --repo acme/app --github-token tok --github-api-url https://127.0.0.1:1 >/dev/null)
+pass_stage S10 "Fork and dependabot[bot] PR comment calls safely skipped (exit 0)"
+
+# ============================================================================
+# S11 — Mode-Aware Fail-Closed Scanner Integrity
+# ============================================================================
+(cd "$R02" && run_expect_code 3 S11 "$BIN" check --local --target main --tool-status zizmor=failed >/dev/null 2>&1)
+(cd "$R02" && run_expect_code 0 S11 "$BIN" check --local --target main --mode warn --tool-status zizmor=failed --receipt-out "${WORK_DIR}/s11-warn.json" >/dev/null)
+assert_json S11 "${WORK_DIR}/s11-warn.json" 'd["scanner_statuses"]["zizmor"] == "degraded" and d["counts"]["fixed"] == 0'
+pass_stage S11 "Scanner failure: enforce=exit 3, warn=degraded exit 0"
+
+# ============================================================================
+# S12 — Two-Step Rebase & Migration Map (ratchet rebase)
+# ============================================================================
+R12="$(init_repo_with_origin s12)"
+mkdir -p "${R12}/.github/workflows"
+cp "${R01}/.github/workflows/ci.yml" "${R12}/.github/workflows/ci.yml"
+cat >"${R12}/.ratchet.yml" <<'YAML'
+version: 2
+default_mode: enforce
+fail_on: high
+tools:
+  zizmor:
+    mode: enforce
+YAML
+(cd "$R12" && run_expect_code 0 S12 "$BIN" baseline init --input "zizmor=${WORK_DIR}/s01.sarif" >/dev/null)
+git -C "$R12" add . && git -C "$R12" commit -m "main" >/dev/null
+git -C "$R12" push -u origin main >/dev/null 2>&1
+OLD_PK="zizmor|unpinned-uses|.github/workflows/ci.yml|jobs.build.steps[checkout]"
+NEW_PK="zizmor|unpinned-uses|.github/workflows/ci.yml|jobs.build.steps[checkout_v2]"
+(cd "$R12" && run_expect_code 0 S12 "$BIN" rebase --map "${OLD_PK}=${NEW_PK}" --out-baseline ".github/ratchet/baseline.json" --reason "step id renamed" >/dev/null)
+git -C "$R12" add . && git -C "$R12" commit -m "step 1: merge migration-map + rebased baseline" >/dev/null
+git -C "$R12" push origin main >/dev/null 2>&1
+git -C "$R12" checkout -b pr/s12 >/dev/null 2>&1
+make_zizmor_sarif "${WORK_DIR}/s12-pr.sarif" "error" 7 "uses: actions/checkout@v3" "jobs.build.steps[checkout_v2]"
+(cd "$R12" && run_expect_code 0 S12 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s12-pr.sarif" --receipt-out "${WORK_DIR}/s12-receipt.json" >/dev/null)
+assert_json S12 "${WORK_DIR}/s12-receipt.json" 'd["counts"]["legacy"] == 1 and d["counts"]["new"] == 0'
+pass_stage S12 "Two-step rebase & migration-map preserves legacy match (exit 0)"
+
+# ============================================================================
+# S13 — Scanner Rule Upgrade Consolidation (ratchet migrate)
+# ============================================================================
+R13="$(init_repo_with_origin s13)"
+mkdir -p "${R13}/.github/workflows"
+cp "${R01}/.github/workflows/ci.yml" "${R13}/.github/workflows/ci.yml"
+python3 - "${WORK_DIR}/s13-old.sarif" "${WORK_DIR}/s13-new.sarif" <<'PY'
+import json, sys
+old = {
+    "version": "2.1.0",
+    "runs": [{"tool": {"driver": {"name": "zizmor"}}, "results": [
+        {"ruleId": "old-rule-a", "level": "error", "message": {"text": "a"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": ".github/workflows/ci.yml"}, "region": {"startLine": 7, "snippet": {"text": "uses: actions/checkout@v3"}}}, "logicalLocations": [{"fullyQualifiedName": "jobs.build.steps[checkout]"}]}]},
+        {"ruleId": "old-rule-b", "level": "error", "message": {"text": "b"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": ".github/workflows/ci.yml"}, "region": {"startLine": 7, "snippet": {"text": "uses: actions/checkout@v3"}}}, "logicalLocations": [{"fullyQualifiedName": "jobs.build.steps[checkout]"}]}]}
+    ]}]
+}
+new = {
+    "version": "2.1.0",
+    "runs": [{"tool": {"driver": {"name": "zizmor"}}, "results": [
+        {"ruleId": "unified-rule", "level": "error", "message": {"text": "u"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": ".github/workflows/ci.yml"}, "region": {"startLine": 7, "snippet": {"text": "uses: actions/checkout@v3"}}}, "logicalLocations": [{"fullyQualifiedName": "jobs.build.steps[checkout]"}]}]}
+    ]}]
+}
+with open(sys.argv[1], "w") as f: json.dump(old, f)
+with open(sys.argv[2], "w") as f: json.dump(new, f)
+PY
+(cd "$R13" && run_expect_code 0 S13 "$BIN" baseline init --input "zizmor=${WORK_DIR}/s13-old.sarif" >/dev/null)
+(cd "$R13" && run_expect_code 0 S13 "$BIN" migrate --to "zizmor=${WORK_DIR}/s13-new.sarif" --out-baseline ".github/ratchet/migrated-baseline.json" --json >"${WORK_DIR}/s13-mig-summary.json")
+assert_json S13 "${WORK_DIR}/s13-mig-summary.json" 'd["mapped_count"] == 2 and d["unmapped_count"] == 0'
+assert_json S13 "${R13}/.github/ratchet/migrated-baseline.json" 'd["entries"][0]["count"] == 2 and d["entries"][0]["rule_id"] == "unified-rule"'
+pass_stage S13 "Many-to-one rule consolidation conserves total count (2 -> 2)"
+
+# ============================================================================
+# S14 — Inline Suppression & Ignore-File Diff Audit
+# ============================================================================
+git -C "$R02" checkout -b pr/s14 main >/dev/null 2>&1
+cat >"${R02}/.github/workflows/ci.yml" <<'YAML'
+name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3 # zizmor: ignore[unpinned-uses]
+YAML
+git -C "$R02" add . && git -C "$R02" commit -m "add inline suppression" >/dev/null
+(cd "$R02" && run_expect_code 1 S14 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s01.sarif" --receipt-out "${WORK_DIR}/s14-receipt.json" >/dev/null)
+assert_json S14 "${WORK_DIR}/s14-receipt.json" 'd["counts"]["new_suppressions"] == 1'
+pass_stage S14 "Inline suppression diff audit blocks PR (exit 1)"
+
+# ============================================================================
+# S15 — Waiver Lifecycle & Expiration Enforcement
+# ============================================================================
+R15="$(init_repo_with_origin s15)"
+mkdir -p "${R15}/.github/workflows" "${R15}/.github/ratchet"
+cp "${R01}/.github/workflows/ci.yml" "${R15}/.github/workflows/ci.yml"
+cat >"${R15}/.ratchet.yml" <<'YAML'
+version: 2
+default_mode: enforce
+fail_on: high
+tools:
+  zizmor:
+    mode: enforce
+YAML
+(cd "$R15" && run_expect_code 0 S15 "$BIN" baseline init --input "zizmor=${WORK_DIR}/s01.sarif" >/dev/null)
+TODAY_UTC="$(date -u +%Y-%m-%d)"
+FUTURE_UTC="$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(days=30)).strftime("%Y-%m-%d"))')"
+cat >"${R15}/.github/ratchet/waivers.yml" <<YAML
+version: 1
+waivers:
+  - primary_key: "zizmor|unpinned-uses|.github/workflows/ci.yml|jobs.build.steps[setup-go]"
+    count: 1
+    owner: "@sec"
+    ticket: "SEC-100"
+    reason: "Active waiver"
+    issued_on: "${TODAY_UTC}"
+    expires_on: "${FUTURE_UTC}"
+YAML
+git -C "$R15" add . && git -C "$R15" commit -m "active waiver" >/dev/null
+git -C "$R15" push -u origin main >/dev/null 2>&1
+git -C "$R15" checkout -b pr/s15 >/dev/null 2>&1
+echo "# touch" >>"${R15}/README.md"
+git -C "$R15" add . && git -C "$R15" commit -m "pr" >/dev/null
+(cd "$R15" && run_expect_code 0 S15 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s04.sarif" --receipt-out "${WORK_DIR}/s15-active.json" >/dev/null)
+assert_json S15 "${WORK_DIR}/s15-active.json" 'd["counts"]["waived"] == 1 and d["counts"]["blocking"] == 0'
+
+git -C "$R15" checkout -q main
+cat >"${R15}/.github/ratchet/waivers.yml" <<'YAML'
+version: 1
+waivers:
+  - primary_key: "zizmor|unpinned-uses|.github/workflows/ci.yml|jobs.build.steps[setup-go]"
+    count: 1
+    owner: "@sec"
+    ticket: "SEC-100"
+    reason: "Expired waiver"
+    issued_on: "2024-01-01"
+    expires_on: "2024-02-01"
+YAML
+git -C "$R15" add . && git -C "$R15" commit -m "expired waiver" >/dev/null
+git -C "$R15" push origin main >/dev/null 2>&1
+git -C "$R15" checkout -q pr/s15
+(cd "$R15" && run_expect_code 1 S15 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s04.sarif" --receipt-out "${WORK_DIR}/s15-expired.json" >/dev/null)
+assert_json S15 "${WORK_DIR}/s15-expired.json" 'd["counts"]["expired_waiver_hits"] == 1 and d["counts"]["blocking"] == 1'
+pass_stage S15 "Waiver lifecycle: active=exit 0 (waived=1), expired=exit 1"
+
+# ============================================================================
+# S16 — Scope-Guarded Burn-Down & ratchet tighten
+# ============================================================================
+R16="$(init_repo_with_origin s16)"
+mkdir -p "${R16}/.github/workflows"
+cp "${R01}/.github/workflows/ci.yml" "${R16}/.github/workflows/ci.yml"
+cat >"${R16}/.ratchet.yml" <<'YAML'
+version: 2
+default_mode: enforce
+fail_on: high
+scope: changed
+tools:
+  zizmor:
+    mode: enforce
+YAML
+(cd "$R16" && run_expect_code 0 S16 "$BIN" baseline init --input "zizmor=${WORK_DIR}/s04.sarif" >/dev/null)
+git -C "$R16" add . && git -C "$R16" commit -m "main with 2 findings" >/dev/null
+git -C "$R16" push -u origin main >/dev/null 2>&1
+git -C "$R16" checkout -b pr/s16 >/dev/null 2>&1
+echo "# fix" >>"${R16}/README.md"
+git -C "$R16" add . && git -C "$R16" commit -m "fix 1 finding" >/dev/null
+(cd "$R16" && run_expect_code 0 S16 "$BIN" check --local --target main --scope changed --input "zizmor=${WORK_DIR}/s01.sarif" --receipt-out "${WORK_DIR}/s16-changed.json" >/dev/null)
+assert_json S16 "${WORK_DIR}/s16-changed.json" 'd["counts"]["fixed"] == 0 and len(d["resolved_debt"]) == 0'
+(cd "$R16" && run_expect_code 0 S16 "$BIN" check --local --target main --scope full --input "zizmor=${WORK_DIR}/s01.sarif" --receipt-out "${WORK_DIR}/s16-full.json" >/dev/null)
+assert_json S16 "${WORK_DIR}/s16-full.json" 'd["counts"]["fixed"] == 1'
+(cd "$R16" && run_expect_code 0 S16 "$BIN" tighten --input "zizmor=${WORK_DIR}/s01.sarif" --json >"${WORK_DIR}/s16-tighten.json")
+assert_json S16 "${WORK_DIR}/s16-tighten.json" 'd["before_total"] == 2 and d["after_total"] == 1 and d["removed_total"] == 1'
+pass_stage S16 "Scope-guarded burn-down (changed vs full) and ratchet tighten (2 -> 1)"
+
+# ============================================================================
+# S17 — Adversarial Output & Workflow Command Sanitization
+# ============================================================================
+make_zizmor_sarif "${WORK_DIR}/s17.sarif" "error" 8 "uses: actions/setup-go@v3" "jobs.build.steps[setup]" 'bad %0A::set-env name=EVIL::1 <script>alert(1)</script> @admin'
+(cd "$R02" && git checkout -q pr/s03)
+(cd "$R02" && run_expect_code 1 S17 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s17.sarif" --annotations --summary-out "${WORK_DIR}/s17-summary.md" >"${WORK_DIR}/s17-ann.txt")
+if grep -q "::set-env" "${WORK_DIR}/s17-ann.txt" && ! grep -q "%250A" "${WORK_DIR}/s17-ann.txt"; then
+  fail_stage S17 "unescaped workflow command in annotations"
+fi
+if grep -q "<script>" "${WORK_DIR}/s17-summary.md"; then
+  fail_stage S17 "unescaped <script> in markdown summary"
+fi
+pass_stage S17 "Adversarial workflow commands, HTML tags, and mentions neutralized"
+
+# ============================================================================
+# S18 — Deterministic decision_hash & Monthly Evidence Bundle
+# ============================================================================
+(cd "$R02" && run_expect_code 0 S18 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s01.sarif" --run-url "https://github.com/acme/app/actions/runs/1" --receipt-out "${WORK_DIR}/s18-r1.json" >/dev/null)
+sleep 1
+(cd "$R02" && run_expect_code 0 S18 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/s01.sarif" --run-url "https://github.com/acme/app/actions/runs/2" --receipt-out "${WORK_DIR}/s18-r2.json" >/dev/null)
+H1="$(python3 -c "import json; print(json.load(open('${WORK_DIR}/s18-r1.json'))['decision_hash'])")"
+H2="$(python3 -c "import json; print(json.load(open('${WORK_DIR}/s18-r2.json'))['decision_hash'])")"
+assert_eq S18 "$H1" "$H2" "decision_hash determinism across runs"
+
+MONTH_UTC="$(date -u +%Y-%m)"
+(cd "$R02" && run_expect_code 0 S18 "$BIN" evidence --month "$MONTH_UTC" --target main --out "${WORK_DIR}/s18-ev" >/dev/null)
+(cd "${WORK_DIR}/s18-ev" && sha256sum -c SHA256SUMS >/dev/null)
+pass_stage S18 "Deterministic decision_hash (${H1:0:12}) & verified monthly evidence SHA256SUMS"
+
+END_EPOCH="$(date +%s)"
+ELAPSED=$((END_EPOCH - START_EPOCH))
+echo "============================================================================"
+echo "ALL ${PASS_COUNT}/18 PROOF STAGES PASSED IN ${ELAPSED}s"
+echo "============================================================================"

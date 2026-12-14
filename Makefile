@@ -6,7 +6,7 @@ COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w -X github.com/Kesab2909/ratchet/internal/buildinfo.Version=$(VERSION) -X github.com/Kesab2909/ratchet/internal/buildinfo.Commit=$(COMMIT) -X github.com/Kesab2909/ratchet/internal/buildinfo.BuildDate=$(BUILD_DATE)
 
-.PHONY: build test vet lint fuzz release-check clean
+.PHONY: build test vet lint fuzz proof release-check clean
 
 build:
 	@mkdir -p bin
@@ -42,7 +42,10 @@ fuzz:
 		echo "No Fuzz* targets found"; \
 	fi
 
-release-check: lint test build
+proof: build
+	./proof/run_proof.sh
+
+release-check: lint test build proof
 	./bin/ratchet version --json
 
 clean:
