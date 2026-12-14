@@ -1,0 +1,3 @@
+# Protect Ratchet governance configuration and baseline state from unreviewed PR changes.
+/.ratchet.yml @security-team
+/.github/ratchet/ @security-team

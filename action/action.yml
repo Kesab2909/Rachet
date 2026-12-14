@@ -1,0 +1,270 @@
+name: 'Ratchet Pre-Merge Security Gate'
+description: 'Single-binary, CI-agnostic pre-merge security gate that enforces monotonic baseline debt burn-down.'
+author: 'Kesab2909'
+
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  version:
+    description: 'Ratchet release tag (e.g. v1.0.0) or "local" when binary_path is provided.'
+    required: false
+    default: 'v1.0.0'
+  binary_path:
+    description: 'Optional path to a pre-installed ratchet binary (skips download when set).'
+    required: false
+    default: ''
+  target:
+    description: 'Target branch name for baseline/policy authority.'
+    required: false
+    default: "${{ github.base_ref || 'main' }}"
+  scope:
+    description: 'Optional evaluation scope override (changed|full).'
+    required: false
+    default: ''
+  mode:
+    description: 'Optional enforcement mode override for all tools (shadow|warn|enforce).'
+    required: false
+    default: ''
+  inputs:
+    description: 'Newline- or comma-separated <tool>=<path> scanner outputs (e.g. zizmor=zizmor.sarif).'
+    required: false
+    default: ''
+  tool_statuses:
+    description: 'Optional newline- or comma-separated <tool>=<status> overrides (ok|degraded|failed|skipped).'
+    required: false
+    default: ''
+  versions:
+    description: 'Optional newline- or comma-separated <tool>=<version> metadata.'
+    required: false
+    default: ''
+  policy_path:
+    description: 'Target-branch policy path.'
+    required: false
+    default: '.ratchet.yml'
+  baseline_path:
+    description: 'Target-branch baseline path.'
+    required: false
+    default: '.github/ratchet/baseline.json'
+  waivers_path:
+    description: 'Target-branch waivers path.'
+    required: false
+    default: '.github/ratchet/waivers.yml'
+  migration_map_path:
+    description: 'Target-branch migration map path.'
+    required: false
+    default: '.github/ratchet/migration-map.json'
+  receipt_out:
+    description: 'Output path for receipt.json.'
+    required: false
+    default: 'ratchet-receipt.json'
+  sarif_out:
+    description: 'Output path for filtered ratchet.sarif.'
+    required: false
+    default: 'ratchet.sarif'
+  annotations:
+    description: 'Emit GitHub workflow-command annotations (true|false).'
+    required: false
+    default: 'true'
+  comment:
+    description: 'Upsert idempotent PR comment (true|false).'
+    required: false
+    default: 'true'
+  upload_sarif:
+    description: 'Upload filtered ratchet.sarif to GitHub Code Scanning (true|false).'
+    required: false
+    default: 'false'
+  github_token:
+    description: 'GitHub token used for PR comment upserts.'
+    required: false
+    default: '${{ github.token }}'
+
+outputs:
+  exit_code:
+    description: 'Ratchet exit code (0=pass, 1=regressions, 2=integrity_fail, 3=scanner_error, 4=config_error).'
+    value: ${{ steps.run_ratchet.outputs.exit_code }}
+  verdict:
+    description: 'Ratchet gate verdict (pass|block).'
+    value: ${{ steps.run_ratchet.outputs.verdict }}
+  decision_hash:
+    description: 'Deterministic SHA-256 decision hash from receipt.json.'
+    value: ${{ steps.run_ratchet.outputs.decision_hash }}
+  receipt_path:
+    description: 'Path to generated receipt.json.'
+    value: ${{ steps.run_ratchet.outputs.receipt_path }}
+  sarif_path:
+    description: 'Path to generated ratchet.sarif.'
+    value: ${{ steps.run_ratchet.outputs.sarif_path }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Resolve or download Ratchet binary
+      id: resolve_bin
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_BINARY_PATH: ${{ inputs.binary_path }}
+      run: |
+        set -euo pipefail
+        if [[ -n "$INPUT_BINARY_PATH" ]]; then
+          if [[ ! -x "$INPUT_BINARY_PATH" ]]; then
+            echo "::error::Ratchet binary_path '$INPUT_BINARY_PATH' is not executable" >&2
+            exit 4
+          fi
+          echo "bin=$INPUT_BINARY_PATH" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        if [[ "$INPUT_VERSION" == "local" || -z "$INPUT_VERSION" ]]; then
+          echo "::error::binary_path must be set when version is '$INPUT_VERSION'" >&2
+          exit 4
+        fi
+
+        os_name="$(uname -s | tr '[:upper:]' '[:lower:]')"
+        arch_raw="$(uname -m)"
+        case "$arch_raw" in
+          x86_64|amd64) arch_name="amd64" ;;
+          aarch64|arm64) arch_name="arm64" ;;
+          *)
+            echo "::error::Unsupported architecture '$arch_raw'" >&2
+            exit 4
+            ;;
+        esac
+
+        ver_no_v="${INPUT_VERSION#v}"
+        archive="ratchet_${ver_no_v}_${os_name}_${arch_name}.tar.gz"
+        base_url="https://github.com/Kesab2909/ratchet/releases/download/${INPUT_VERSION}"
+
+        tmp_dir="$(mktemp -d)"
+        curl -fsSL "${base_url}/${archive}" -o "${tmp_dir}/${archive}"
+        curl -fsSL "${base_url}/SHA256SUMS" -o "${tmp_dir}/SHA256SUMS"
+
+        (
+          cd "$tmp_dir"
+          if command -v sha256sum >/dev/null 2>&1; then
+            grep " ${archive}\$" SHA256SUMS | sha256sum -c -
+          else
+            grep " ${archive}\$" SHA256SUMS | shasum -a 256 -c -
+          fi
+          tar -xzf "$archive" ratchet
+        )
+        chmod +x "${tmp_dir}/ratchet"
+        echo "bin=${tmp_dir}/ratchet" >> "$GITHUB_OUTPUT"
+
+    - name: Run Ratchet pre-merge gate
+      id: run_ratchet
+      shell: bash
+      env:
+        RATCHET_BIN: ${{ steps.resolve_bin.outputs.bin }}
+        INPUT_TARGET: ${{ inputs.target }}
+        INPUT_SCOPE: ${{ inputs.scope }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_INPUTS: ${{ inputs.inputs }}
+        INPUT_TOOL_STATUSES: ${{ inputs.tool_statuses }}
+        INPUT_VERSIONS: ${{ inputs.versions }}
+        INPUT_POLICY_PATH: ${{ inputs.policy_path }}
+        INPUT_BASELINE_PATH: ${{ inputs.baseline_path }}
+        INPUT_WAIVERS_PATH: ${{ inputs.waivers_path }}
+        INPUT_MIGRATION_MAP_PATH: ${{ inputs.migration_map_path }}
+        INPUT_RECEIPT_OUT: ${{ inputs.receipt_out }}
+        INPUT_SARIF_OUT: ${{ inputs.sarif_out }}
+        INPUT_ANNOTATIONS: ${{ inputs.annotations }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        GITHUB_TOKEN: ${{ inputs.github_token }}
+        INPUT_EVENT_NAME: ${{ github.event_name }}
+        INPUT_PR_NUMBER: ${{ github.event.pull_request.number }}
+        INPUT_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        INPUT_IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
+        INPUT_MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        INPUT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        set -uo pipefail
+        args=(
+          "check"
+          "--target" "$INPUT_TARGET"
+          "--policy-path" "$INPUT_POLICY_PATH"
+          "--baseline-path" "$INPUT_BASELINE_PATH"
+          "--waivers-path" "$INPUT_WAIVERS_PATH"
+          "--migration-map-path" "$INPUT_MIGRATION_MAP_PATH"
+          "--receipt-out" "$INPUT_RECEIPT_OUT"
+          "--sarif-out" "$INPUT_SARIF_OUT"
+          "--run-url" "$INPUT_RUN_URL"
+        )
+
+        if [[ -n "$INPUT_SCOPE" ]]; then
+          args+=("--scope" "$INPUT_SCOPE")
+        fi
+        if [[ -n "$INPUT_MODE" ]]; then
+          args+=("--mode" "$INPUT_MODE")
+        fi
+        if [[ -n "$INPUT_MERGE_GROUP_BASE_SHA" ]]; then
+          args+=("--merge-group-base-sha" "$INPUT_MERGE_GROUP_BASE_SHA")
+        fi
+        if [[ "$INPUT_ANNOTATIONS" == "true" ]]; then
+          args+=("--annotations")
+        fi
+        if [[ "$INPUT_COMMENT" == "true" && -n "$INPUT_PR_NUMBER" ]]; then
+          args+=("--comment" "--pr-number" "$INPUT_PR_NUMBER" "--pr-author" "$INPUT_PR_AUTHOR")
+          if [[ "$INPUT_IS_FORK" == "true" ]]; then
+            args+=("--is-fork")
+          fi
+        fi
+
+        append_list_flags() {
+          local flag_name="$1"
+          local raw_list="$2"
+          local normalized
+          normalized="${raw_list//,/$'\n'}"
+          while IFS= read -r item; do
+            item="$(echo "$item" | xargs)"
+            if [[ -n "$item" ]]; then
+              args+=("$flag_name" "$item")
+            fi
+          done <<< "$normalized"
+        }
+
+        append_list_flags "--input" "$INPUT_INPUTS"
+        append_list_flags "--tool-status" "$INPUT_TOOL_STATUSES"
+        append_list_flags "--version" "$INPUT_VERSIONS"
+
+        set +e
+        "$RATCHET_BIN" "${args[@]}"
+        rc=$?
+        set -e
+
+        verdict="block"
+        if [[ "$rc" -eq 0 ]]; then
+          verdict="pass"
+        fi
+        decision_hash=""
+        if [[ -f "$INPUT_RECEIPT_OUT" ]]; then
+          decision_hash="$(grep -oE '"decision_hash"[[:space:]]*:[[:space:]]*"[0-9a-f]+"' "$INPUT_RECEIPT_OUT" | head -n 1 | sed -E 's/.*"([0-9a-f]+)"/\1/' || true)"
+        fi
+
+        {
+          echo "exit_code=$rc"
+          echo "verdict=$verdict"
+          echo "decision_hash=$decision_hash"
+          echo "receipt_path=$INPUT_RECEIPT_OUT"
+          echo "sarif_path=$INPUT_SARIF_OUT"
+        } >> "$GITHUB_OUTPUT"
+
+        exit "$rc"
+
+    - name: Upload Ratchet receipt and SARIF artifacts
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: ratchet-gate-artifacts
+        path: |
+          ${{ inputs.receipt_out }}
+          ${{ inputs.sarif_out }}
+        if-no-files-found: ignore
+
+    - name: Upload filtered SARIF to GitHub Code Scanning
+      if: always() && inputs.upload_sarif == 'true' && hashFiles(inputs.sarif_out) != ''
+      uses: github/codeql-action/upload-sarif@2d92b76c45b91eb8039214b09b1c17f3185f2c4e # v3
+      with:
+        sarif_file: ${{ inputs.sarif_out }}

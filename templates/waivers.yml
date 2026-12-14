@@ -1,0 +1,12 @@
+# Ratchet Time-Bounded Waivers (Schema v1)
+# Waivers are read exclusively from the target branch and enforce a 90-day maximum lifetime.
+# Example:
+#   - primary_key: "zizmor|unpinned-uses|.github/workflows/ci.yml|jobs.build.steps[checkout]"
+#     count: 1
+#     owner: "@security-team"
+#     ticket: "SEC-1234"
+#     reason: "Temporary exception during migration to SHA-pinned actions."
+#     issued_on: "2026-01-01"
+#     expires_on: "2026-03-31"
+version: 1
+waivers: []

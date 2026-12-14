@@ -1,0 +1,24 @@
+# Build outputs
+/bin/
+*.exe
+*.test
+*.prof
+coverage.out
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Local scratch artifacts
+.scratch/
+tmp/
+
+# Explicitly keep proof runs and evidence artifacts tracked
+!proof/
+!proof/runs/
+!proof/runs/**
+!evidence/
+!evidence/**

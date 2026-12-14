@@ -1,0 +1,27 @@
+stages:
+  - security
+
+ratchet_gate:
+  stage: security
+  image: golang:1.22-alpine
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  before_script:
+    - apk add --no-cache git
+  script:
+    - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+    - |
+      ratchet check \
+        --target "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" \
+        --head "$CI_COMMIT_SHA" \
+        --receipt-out ratchet-receipt.json \
+        --sarif-out ratchet.sarif
+  artifacts:
+    when: always
+    paths:
+      - ratchet-receipt.json
+      - ratchet.sarif
+    reports:
+      sast: ratchet.sarif

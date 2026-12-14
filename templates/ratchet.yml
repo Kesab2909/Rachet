@@ -1,0 +1,47 @@
+# Ratchet Pre-Merge Security Gate Configuration (Schema v2)
+# Documentation: https://github.com/Kesab2909/ratchet
+version: 2
+
+# Safe initial rollout mode: shadow -> warn -> enforce
+default_mode: shadow
+fail_on: high
+scope: changed
+sarif_upload: false
+
+limits:
+  max_results: 25000
+  max_sarif_mb: 16
+
+exclude:
+  - "**/testdata/**"
+  - "vendor/**"
+  - "dist/**"
+
+tools:
+  zizmor:
+    mode: shadow
+    # warn_from: "2026-02-01"
+    # enforce_from: "2026-03-01"
+  checkov:
+    mode: shadow
+    # warn_from: "2026-02-01"
+    # enforce_from: "2026-03-01"
+  trivy:
+    mode: shadow
+    # warn_from: "2026-02-01"
+    # enforce_from: "2026-03-01"
+  gitleaks:
+    mode: shadow
+    # warn_from: "2026-02-01"
+    # enforce_from: "2026-03-01"
+
+suppressions:
+  mode: enforce
+  max_new: 0
+
+rules:
+  R001:
+    enabled: false
+  R004:
+    enabled: false
+    containment: []

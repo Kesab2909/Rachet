@@ -1,0 +1,122 @@
+name: Ratchet Pre-Merge Security Gate
+
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+  security-events: write
+
+jobs:
+  ratchet:
+    name: Security Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Run zizmor
+        id: zizmor
+        continue-on-error: true
+        shell: bash
+        run: |
+          if command -v zizmor >/dev/null 2>&1; then
+            zizmor --format sarif . > zizmor.sarif
+          else
+            echo "zizmor not installed" >&2
+            exit 1
+          fi
+
+      - name: Run checkov
+        id: checkov
+        continue-on-error: true
+        shell: bash
+        run: |
+          if command -v checkov >/dev/null 2>&1; then
+            checkov -d . --output sarif --output-file-path . --quiet || true
+            test -f results_sarif.sarif && mv results_sarif.sarif checkov.sarif
+          else
+            echo "checkov not installed" >&2
+            exit 1
+          fi
+
+      - name: Run trivy
+        id: trivy
+        continue-on-error: true
+        shell: bash
+        run: |
+          if command -v trivy >/dev/null 2>&1; then
+            trivy fs --format json --output trivy.json .
+          else
+            echo "trivy not installed" >&2
+            exit 1
+          fi
+
+      - name: Run gitleaks
+        id: gitleaks
+        continue-on-error: true
+        shell: bash
+        run: |
+          if command -v gitleaks >/dev/null 2>&1; then
+            gitleaks detect --source . --report-format json --report-path gitleaks.json --no-git --exit-code 0
+          else
+            echo "gitleaks not installed" >&2
+            exit 1
+          fi
+
+      - name: Compute scanner statuses
+        id: statuses
+        shell: bash
+        env:
+          ZIZMOR_OUTCOME: ${{ steps.zizmor.outcome }}
+          CHECKOV_OUTCOME: ${{ steps.checkov.outcome }}
+          TRIVY_OUTCOME: ${{ steps.trivy.outcome }}
+          GITLEAKS_OUTCOME: ${{ steps.gitleaks.outcome }}
+        run: |
+          inputs=""
+          statuses=""
+          if [[ "$ZIZMOR_OUTCOME" == "success" && -f zizmor.sarif ]]; then
+            inputs+="zizmor=zizmor.sarif"$'\n'
+          else
+            statuses+="zizmor=failed"$'\n'
+          fi
+          if [[ "$CHECKOV_OUTCOME" == "success" && -f checkov.sarif ]]; then
+            inputs+="checkov=checkov.sarif"$'\n'
+          else
+            statuses+="checkov=failed"$'\n'
+          fi
+          if [[ "$TRIVY_OUTCOME" == "success" && -f trivy.json ]]; then
+            inputs+="trivy-json=trivy.json"$'\n'
+          else
+            statuses+="trivy=failed"$'\n'
+          fi
+          if [[ "$GITLEAKS_OUTCOME" == "success" && -f gitleaks.json ]]; then
+            inputs+="gitleaks-json=gitleaks.json"$'\n'
+          else
+            statuses+="gitleaks=failed"$'\n'
+          fi
+          {
+            echo "inputs<<EOF"
+            printf '%s' "$inputs"
+            echo "EOF"
+            echo "statuses<<EOF"
+            printf '%s' "$statuses"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run Ratchet gate
+        uses: ./action
+        with:
+          target: ${{ github.base_ref || 'main' }}
+          inputs: ${{ steps.statuses.outputs.inputs }}
+          tool_statuses: ${{ steps.statuses.outputs.statuses }}
+          annotations: 'true'
+          comment: 'true'
+          upload_sarif: 'false'
+          github_token: ${{ github.token }}
