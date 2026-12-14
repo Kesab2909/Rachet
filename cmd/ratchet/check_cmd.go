@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Kesab2909/ratchet/internal/baseline"
+	cloudaws "github.com/Kesab2909/ratchet/internal/cloud/aws"
 	"github.com/Kesab2909/ratchet/internal/emit"
 	"github.com/Kesab2909/ratchet/internal/engine"
 	"github.com/Kesab2909/ratchet/internal/gitctx"
@@ -336,6 +337,56 @@ func runCheck(args []string, stdout, stderr io.Writer) model.ExitCode {
 		return failCheck(stdout, stderr, jsonFlag, model.ExitScannerError, err.Error())
 	}
 
+	awsRegion := strings.TrimSpace(os.Getenv("AWS_REGION"))
+	if awsRegion == "" {
+		awsRegion = pol.AWS.Region
+	}
+	evidenceBucket := strings.TrimSpace(os.Getenv("RATCHET_EVIDENCE_BUCKET"))
+	if evidenceBucket == "" {
+		evidenceBucket = pol.AWS.EvidenceBucket
+	}
+	repoSlug := strings.TrimSpace(repoFlag)
+	if repoSlug == "" {
+		repoSlug = strings.TrimSpace(os.Getenv("GITHUB_REPOSITORY"))
+	}
+
+	var (
+		s3Client    cloudaws.S3Client
+		cloudStatus string
+		cloudNote   string
+	)
+	if len(pol.AWS.VerifyOIDCRoles) > 0 || evidenceBucket != "" || pol.AWS.Require {
+		awsOpts := cloudaws.Options{
+			Region:          awsRegion,
+			EvidenceBucket:  evidenceBucket,
+			VerifyOIDCRoles: pol.AWS.VerifyOIDCRoles,
+			Require:         pol.AWS.Require,
+			IsFork:          isForkFlag,
+			GitHubEventName: eventName,
+			RepoRoot:        repo.Root(),
+			RepoSlug:        repoSlug,
+		}
+		iamClient, resolvedS3, st, reason, awsErr := cloudaws.ResolveClients(ctx, awsOpts)
+		cloudStatus = st
+		cloudNote = reason
+		if awsErr != nil {
+			return failCheck(stdout, stderr, jsonFlag, model.ExitScannerError, awsErr.Error())
+		}
+		s3Client = resolvedS3
+		if st == "skipped" && reason != "" {
+			fmt.Fprintf(stderr, "info: cloud_status=skipped (%s)\n", ingest.SanitizeString(reason, 256))
+		}
+		if iamClient != nil {
+			verifyRes, vErr := cloudaws.VerifyOIDCTrusts(ctx, iamClient, awsOpts)
+			if vErr != nil {
+				return failCheck(stdout, stderr, jsonFlag, model.ExitScannerError, vErr.Error())
+			}
+			if len(verifyRes.Findings) > 0 {
+				toolRuns = appendToolFindings(toolRuns, "ratchet", verifyRes.Findings)
+			}
+		}
+	}
+
 	suppAudit, err := policy.AuditRepoSuppressions(ctx, repo, gitCtx.TargetCommitSHA, gitCtx.HeadCommitSHA, pol.Suppressions)
 	if err != nil {
 		return failCheck(stdout, stderr, jsonFlag, gitctx.ExitCodeForError(err), fmt.Sprintf("suppression audit failed: %v", err))
@@ -364,13 +415,35 @@ func runCheck(args []string, stdout, stderr io.Writer) model.ExitCode {
 		fmt.Fprintf(stderr, "error: %s\n", ingest.SanitizeString(evalErr.Error(), 512))
 	}
 
-	if receiptOutFlag != "" {
-		doc := emit.BuildReceiptDocumentWithContext(receipt, effectiveScope, gitCtx)
-		rawReceipt, err := encodeJSONPretty(doc)
-		if err != nil {
-			return failCheck(stdout, stderr, jsonFlag, model.ExitInternalError, fmt.Sprintf("failed to encode receipt: %v", err))
+	doc := emit.BuildReceiptDocumentWithContext(receipt, effectiveScope, gitCtx)
+	rawReceiptDoc, docEncodeErr := encodeJSONPretty(doc)
+	if docEncodeErr != nil {
+		return failCheck(stdout, stderr, jsonFlag, model.ExitInternalError, fmt.Sprintf("failed to encode receipt: %v", docEncodeErr))
+	}
+
+	var evidenceS3URI string
+	if s3Client != nil && evidenceBucket != "" {
+		uploadedURI, upErr := cloudaws.UploadReceipt(
+			ctx,
+			s3Client,
+			evidenceBucket,
+			repoSlug,
+			nowUTC.Format("2006-01"),
+			receipt.DecisionHash,
+			rawReceiptDoc,
+		)
+		if upErr != nil {
+			if pol.AWS.Require {
+				return failCheck(stdout, stderr, jsonFlag, model.ExitScannerError, upErr.Error())
+			}
+			fmt.Fprintf(stderr, "warning: S3 evidence upload failed: %s\n", ingest.SanitizeString(upErr.Error(), 256))
+		} else {
+			evidenceS3URI = uploadedURI
 		}
-		if err := emit.WriteArtifactFile(receiptOutFlag, rawReceipt); err != nil {
+	}
+
+	if receiptOutFlag != "" {
+		if err := emit.WriteArtifactFile(receiptOutFlag, rawReceiptDoc); err != nil {
 			return failCheck(stdout, stderr, jsonFlag, model.ExitInternalError, fmt.Sprintf("failed to write receipt %q: %v", receiptOutFlag, err))
 		}
 	}
@@ -452,16 +525,18 @@ func runCheck(args []string, stdout, stderr io.Writer) model.ExitCode {
 	}
 
 	if jsonFlag {
-		doc := emit.BuildReceiptDocumentWithContext(receipt, effectiveScope, gitCtx)
-		rawReceipt, err := encodeJSONPretty(doc)
-		if err != nil {
-			return failCheck(stdout, stderr, jsonFlag, model.ExitInternalError, fmt.Sprintf("failed to encode JSON receipt: %v", err))
-		}
-		fmt.Fprint(stdout, string(rawReceipt))
+		fmt.Fprint(stdout, string(rawReceiptDoc))
 	} else if !annotationsFlag {
+		extra := ""
+		if cloudStatus == "skipped" {
+			extra += fmt.Sprintf(" cloud_status=skipped(%s)", cloudNote)
+		}
+		if evidenceS3URI != "" {
+			extra += fmt.Sprintf(" evidence_s3_uri=%s", evidenceS3URI)
+		}
 		fmt.Fprintf(
 			stdout,
-			"ratchet check: verdict=%s exit_code=%d blocking=%d new=%d legacy_modified=%d legacy=%d waived=%d decision_hash=%s\n",
+			"ratchet check: verdict=%s exit_code=%d blocking=%d new=%d legacy_modified=%d legacy=%d waived=%d decision_hash=%s%s\n",
 			receipt.Verdict,
 			receipt.ExitCode.Int(),
 			receipt.BlockingCount,
@@ -470,6 +545,7 @@ func runCheck(args []string, stdout, stderr io.Writer) model.ExitCode {
 			receipt.LegacyCount,
 			receipt.WaivedCount,
 			receipt.DecisionHash,
+			extra,
 		)
 	}
 
@@ -586,6 +662,20 @@ func buildCheckToolRuns(
 		out = append(out, *runsByTool[t])
 	}
 	return out, nil
+}
+
+func appendToolFindings(runs []engine.ToolRunInput, tool string, findings []model.Finding) []engine.ToolRunInput {
+	for i := range runs {
+		if runs[i].Tool == tool {
+			runs[i].Findings = append(runs[i].Findings, findings...)
+			return runs
+		}
+	}
+	return append(runs, engine.ToolRunInput{
+		Tool:     tool,
+		Status:   model.ScannerOK,
+		Findings: findings,
+	})
 }
 
 func listHeadFiles(ctx context.Context, repoRoot string, headRef string) (map[string]bool, error) {

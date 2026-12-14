@@ -75,6 +75,14 @@ type RulesPolicy struct {
 	R004 R004Policy `yaml:"R004" json:"R004"`
 }
 
+// AWSPolicy configures optional live AWS OIDC trust verification and S3 evidence uploads.
+type AWSPolicy struct {
+	Region          string   `yaml:"region,omitempty" json:"region,omitempty"`
+	EvidenceBucket  string   `yaml:"evidence_bucket,omitempty" json:"evidence_bucket,omitempty"`
+	VerifyOIDCRoles []string `yaml:"verify_oidc_roles,omitempty" json:"verify_oidc_roles,omitempty"`
+	Require         bool     `yaml:"require,omitempty" json:"require,omitempty"`
+}
+
 // Policy represents the validated .ratchet.yml configuration.
 type Policy struct {
 	Version      int                   `yaml:"version" json:"version"`
@@ -87,6 +95,7 @@ type Policy struct {
 	Tools        map[string]ToolPolicy `yaml:"tools" json:"tools"`
 	Suppressions SuppressionsPolicy    `yaml:"suppressions" json:"suppressions"`
 	Rules        RulesPolicy           `yaml:"rules" json:"rules"`
+	AWS          AWSPolicy             `yaml:"aws,omitempty" json:"aws,omitempty"`
 }
 
 // DefaultPolicy returns safe baseline defaults for bootstrap/unconfigured runs.
@@ -125,6 +134,7 @@ type rawPolicy struct {
 	Tools        map[string]ToolPolicy `yaml:"tools"`
 	Suppressions rawSuppressions       `yaml:"suppressions"`
 	Rules        rawRulesPolicy        `yaml:"rules"`
+	AWS          AWSPolicy             `yaml:"aws"`
 }
 
 type rawLimitsConfig struct {
@@ -246,6 +256,22 @@ func ParsePolicy(raw []byte) (Policy, error) {
 		}
 	}
 	p.Rules.R004.Containment = containment
+
+	p.AWS = AWSPolicy{
+		Region:         ingest.SanitizeString(strings.TrimSpace(rp.AWS.Region), 128),
+		EvidenceBucket: ingest.SanitizeString(strings.TrimSpace(rp.AWS.EvidenceBucket), 256),
+		Require:        rp.AWS.Require,
+	}
+	if len(rp.AWS.VerifyOIDCRoles) > 0 {
+		roles := make([]string, 0, len(rp.AWS.VerifyOIDCRoles))
+		for _, r := range rp.AWS.VerifyOIDCRoles {
+			cleaned := ingest.SanitizeString(strings.TrimSpace(r), 512)
+			if cleaned != "" {
+				roles = append(roles, cleaned)
+			}
+		}
+		p.AWS.VerifyOIDCRoles = roles
+	}
 
 	excludes := make([]string, 0, len(rp.Exclude))
 	for i, pat := range rp.Exclude {

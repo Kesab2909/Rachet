@@ -287,7 +287,7 @@ func TestRepoLayoutAndDependencyGuard(t *testing.T) {
 			if len(fields) < 2 {
 				t.Fatalf("malformed require line in go.mod: %q", rawLine)
 			}
-			if fields[0] != "gopkg.in/yaml.v3" {
+			if fields[0] != "gopkg.in/yaml.v3" && !strings.HasPrefix(fields[0], "github.com/aws/") {
 				t.Fatalf("unauthorized external dependency in go.mod: %q", fields[0])
 			}
 		}
