@@ -1,0 +1,42 @@
+name: Ratchet Self-Gate
+
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+
+jobs:
+  ratchet-self-gate:
+    name: Ratchet Pre-Merge Self-Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@0aaccfd150d50cca058ebd88d36e91967a5f35b7 # v5
+        with:
+          go-version: '1.22'
+
+      - name: Build static Ratchet binary
+        run: make build
+
+      - name: Run Ratchet composite action against self
+        uses: ./action
+        with:
+          version: 'local'
+          binary_path: './bin/ratchet'
+          target: ${{ github.base_ref || 'main' }}
+          receipt_out: 'ratchet-receipt.json'
+          sarif_out: 'ratchet.sarif'
+          annotations: 'true'
+          comment: 'true'
+          github_token: ${{ github.token }}

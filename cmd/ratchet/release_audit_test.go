@@ -5,10 +5,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Kesab2909/ratchet/internal/baseline"
 	"github.com/Kesab2909/ratchet/internal/ingest"
+	"github.com/Kesab2909/ratchet/internal/policy"
 	"github.com/Kesab2909/ratchet/internal/rules"
 )
 
@@ -21,6 +24,11 @@ func TestReleaseDocsAndWorkflowsAudit(t *testing.T) {
 		"docs/threat-model-and-invariants.md",
 		".github/workflows/ci.yml",
 		".github/workflows/release.yml",
+		".github/workflows/ratchet-gate.yml",
+		".github/CODEOWNERS",
+		".ratchet.yml",
+		".github/ratchet/baseline.json",
+		".github/ratchet/waivers.yml",
 	}
 
 	for _, rel := range requiredDocs {
@@ -35,7 +43,7 @@ func TestReleaseDocsAndWorkflowsAudit(t *testing.T) {
 	}
 
 	tmpRepo := t.TempDir()
-	for _, wfName := range []string{"ci.yml", "release.yml"} {
+	for _, wfName := range []string{"ci.yml", "release.yml", "ratchet-gate.yml"} {
 		src := filepath.Join(root, ".github", "workflows", wfName)
 		raw, err := os.ReadFile(src)
 		if err != nil {
@@ -54,13 +62,23 @@ func TestReleaseDocsAndWorkflowsAudit(t *testing.T) {
 		}
 		for jobName, job := range wf.Jobs {
 			for i, step := range job.Steps {
-				if step.Uses != "" && !shaPinnedUsesRe.MatchString(step.Uses) {
+				if step.Uses != "" && !strings.HasPrefix(step.Uses, "./") && !shaPinnedUsesRe.MatchString(step.Uses) {
 					t.Fatalf(".github/workflows/%s job %q step[%d] uses=%q is not pinned to a 40-char commit SHA", wfName, jobName, i, step.Uses)
 				}
 			}
 		}
 
 		writeTestFile(t, filepath.Join(tmpRepo, ".github", "workflows", wfName), string(raw))
+	}
+
+	if _, err := policy.ReadPolicyFile(filepath.Join(root, ".ratchet.yml")); err != nil {
+		t.Fatalf("ReadPolicyFile(.ratchet.yml) failed: %v", err)
+	}
+	if _, err := baseline.ReadBaselineFile(filepath.Join(root, ".github", "ratchet", "baseline.json"), 0); err != nil {
+		t.Fatalf("ReadBaselineFile(.github/ratchet/baseline.json) failed: %v", err)
+	}
+	if _, err := policy.ReadWaiversFile(filepath.Join(root, ".github", "ratchet", "waivers.yml"), time.Now().UTC()); err != nil {
+		t.Fatalf("ReadWaiversFile(.github/ratchet/waivers.yml) failed: %v", err)
 	}
 
 	parsed, err := rules.Evaluate(tmpRepo, rules.RulePackConfig{

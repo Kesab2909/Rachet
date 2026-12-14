@@ -1,0 +1,5 @@
+# Protect Ratchet governance, CI workflows, and composite action from unreviewed changes.
+/.ratchet.yml @Kesab2909
+/.github/ratchet/ @Kesab2909
+/.github/workflows/ @Kesab2909
+/action/ @Kesab2909
