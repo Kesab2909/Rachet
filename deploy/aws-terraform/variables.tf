@@ -16,10 +16,25 @@ variable "bucket_name" {
   default     = "ratchet-evidence-525019605515-ap-southeast-2"
 }
 
-variable "github_repo_sub" {
-  description = "GitHub OIDC subject claim pattern allowed to assume the verifier role."
+variable "github_repo_subs" {
+  description = "Exact GitHub OIDC subject claims allowed to assume the verifier role."
+  type        = list(string)
+  default = [
+    "repo:Kesab2909/Rachet:ref:refs/heads/main",
+    "repo:Kesab2909/Rachet:pull_request",
+  ]
+}
+
+variable "github_repository_id" {
+  description = "Immutable numeric GitHub repository ID for Kesab2909/Rachet."
   type        = string
-  default     = "repo:Kesab2909/Rachet:*"
+  default     = "1495753531"
+}
+
+variable "github_repository_owner_id" {
+  description = "Immutable numeric GitHub owner ID for Kesab2909."
+  type        = string
+  default     = "184584927"
 }
 
 variable "role_name" {
