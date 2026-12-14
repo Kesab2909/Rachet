@@ -6,7 +6,7 @@ COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w -X github.com/Kesab2909/ratchet/internal/buildinfo.Version=$(VERSION) -X github.com/Kesab2909/ratchet/internal/buildinfo.Commit=$(COMMIT) -X github.com/Kesab2909/ratchet/internal/buildinfo.BuildDate=$(BUILD_DATE)
 
-.PHONY: build test vet lint fuzz proof release-check clean
+.PHONY: build test vet lint fuzz proof release-check release-artifacts clean
 
 build:
 	@mkdir -p bin
@@ -48,5 +48,34 @@ proof: build
 release-check: lint test build proof
 	./bin/ratchet version --json
 
+release-artifacts:
+	@rm -rf dist && mkdir -p dist
+	@ver_no_v="$(patsubst v%,%,$(VERSION))"; \
+	for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do \
+		os="$${target%/*}"; \
+		arch="$${target#*/}"; \
+		stage="dist/stage_$${os}_$${arch}"; \
+		mkdir -p "$$stage"; \
+		bin_name="ratchet"; \
+		if [[ "$$os" == "windows" ]]; then bin_name="ratchet.exe"; fi; \
+		echo "Building $$os/$$arch..."; \
+		CGO_ENABLED=0 GOOS="$$os" GOARCH="$$arch" go build -trimpath -ldflags="$(LDFLAGS)" -o "$$stage/$$bin_name" ./cmd/ratchet; \
+		if [[ "$$os" == "windows" ]]; then \
+			archive="ratchet_$${ver_no_v}_$${os}_$${arch}.zip"; \
+			if command -v zip >/dev/null 2>&1; then \
+				(cd "$$stage" && zip -q "../$$archive" "$$bin_name"); \
+			else \
+				(cd "$$stage" && python3 -m zipfile -c "../$$archive" "$$bin_name"); \
+			fi; \
+		else \
+			archive="ratchet_$${ver_no_v}_$${os}_$${arch}.tar.gz"; \
+			tar -C "$$stage" -czf "dist/$$archive" "$$bin_name"; \
+		fi; \
+		rm -rf "$$stage"; \
+	done; \
+	(cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS)
+	@echo "Release artifacts written to dist/:"
+	@cat dist/SHA256SUMS
+
 clean:
-	rm -rf bin/ coverage.out *.prof *.test
+	rm -rf bin/ dist/ coverage.out *.prof *.test
