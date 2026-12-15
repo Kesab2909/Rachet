@@ -1,0 +1,388 @@
+name: Ratchet Reusable Security Gate
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: 'Target branch name for baseline/policy authority.'
+        required: false
+        type: string
+        default: 'main'
+      policy_path:
+        description: 'Target-branch policy path.'
+        required: false
+        type: string
+        default: '.ratchet.yml'
+      baseline_path:
+        description: 'Target-branch baseline path.'
+        required: false
+        type: string
+        default: '.github/ratchet/baseline.json'
+      waivers_path:
+        description: 'Target-branch waivers path.'
+        required: false
+        type: string
+        default: '.github/ratchet/waivers.yml'
+      migration_map_path:
+        description: 'Target-branch migration map path.'
+        required: false
+        type: string
+        default: '.github/ratchet/migration-map.json'
+      version:
+        description: 'Ratchet release tag (e.g. v1.0.0) or "local".'
+        required: false
+        type: string
+        default: 'v1.0.0'
+      enable_zizmor:
+        description: 'Run zizmor GitHub Actions workflow scanner.'
+        required: false
+        type: boolean
+        default: true
+      enable_checkov:
+        description: 'Run Checkov IaC scanner.'
+        required: false
+        type: boolean
+        default: true
+      enable_trivy:
+        description: 'Run Trivy filesystem vulnerability/misconfig scanner.'
+        required: false
+        type: boolean
+        default: true
+      enable_gitleaks:
+        description: 'Run Gitleaks secret scanner.'
+        required: false
+        type: boolean
+        default: true
+      upload_sarif:
+        description: 'Upload filtered ratchet.sarif to GitHub Code Scanning (non-fork events only).'
+        required: false
+        type: boolean
+        default: false
+      comment:
+        description: 'Upsert idempotent PR comment on non-fork pull_request events.'
+        required: false
+        type: boolean
+        default: true
+      aws_region:
+        description: 'Optional AWS region for live OIDC verification and S3 evidence upload.'
+        required: false
+        type: string
+        default: ''
+      aws_role_arn:
+        description: 'Optional AWS IAM role ARN for OIDC federation.'
+        required: false
+        type: string
+        default: ''
+      evidence_bucket:
+        description: 'Optional S3 bucket name for pre-merge evidence receipt upload.'
+        required: false
+        type: string
+        default: ''
+    secrets:
+      aws_access_key_id:
+        description: 'Optional AWS access key ID when not using OIDC role assumption.'
+        required: false
+      aws_secret_access_key:
+        description: 'Optional AWS secret access key when not using OIDC role assumption.'
+        required: false
+    outputs:
+      verdict:
+        description: 'Ratchet gate verdict (pass|block).'
+        value: ${{ jobs.gate.outputs.verdict }}
+      decision_hash:
+        description: 'Deterministic SHA-256 decision hash from receipt.json.'
+        value: ${{ jobs.gate.outputs.decision_hash }}
+      exit_code:
+        description: 'Ratchet CLI exit code (0-5).'
+        value: ${{ jobs.gate.outputs.exit_code }}
+
+# Top-level permissions locked down; each job declares least-privilege scopes.
+permissions: {}
+
+concurrency:
+  group: ratchet-gate-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gate:
+    name: Ratchet Security Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      verdict: ${{ steps.ratchet.outputs.verdict }}
+      decision_hash: ${{ steps.ratchet.outputs.decision_hash }}
+      exit_code: ${{ steps.ratchet.outputs.exit_code }}
+      sarif_exists: ${{ steps.check_outputs.outputs.sarif_exists }}
+      receipt_exists: ${{ steps.check_outputs.outputs.receipt_exists }}
+    steps:
+      - name: Validate workflow_call inputs (fail-closed)
+        shell: bash
+        env:
+          INPUT_TARGET: ${{ inputs.target }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_POLICY_PATH: ${{ inputs.policy_path }}
+          INPUT_BASELINE_PATH: ${{ inputs.baseline_path }}
+          INPUT_WAIVERS_PATH: ${{ inputs.waivers_path }}
+          INPUT_MIGRATION_MAP_PATH: ${{ inputs.migration_map_path }}
+          INPUT_AWS_REGION: ${{ inputs.aws_region }}
+          INPUT_AWS_ROLE_ARN: ${{ inputs.aws_role_arn }}
+          INPUT_EVIDENCE_BUCKET: ${{ inputs.evidence_bucket }}
+        run: |
+          set -euo pipefail
+
+          validate_ref_or_ver() {
+            local label="$1"
+            local val="$2"
+            if [[ -z "$val" || ! "$val" =~ ^[A-Za-z0-9._/-]+$ || "$val" == -* || "$val" == *".."* ]]; then
+              echo "::error::Invalid ${label}: '${val}'" >&2
+              exit 4
+            fi
+          }
+
+          validate_rel_path() {
+            local label="$1"
+            local val="$2"
+            if [[ -z "$val" || "$val" == /* || "$val" == -* || "$val" == *".."* || ! "$val" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+              echo "::error::Invalid ${label}: '${val}'" >&2
+              exit 4
+            fi
+          }
+
+          validate_ref_or_ver "target" "$INPUT_TARGET"
+          validate_ref_or_ver "version" "$INPUT_VERSION"
+          validate_rel_path "policy_path" "$INPUT_POLICY_PATH"
+          validate_rel_path "baseline_path" "$INPUT_BASELINE_PATH"
+          validate_rel_path "waivers_path" "$INPUT_WAIVERS_PATH"
+          validate_rel_path "migration_map_path" "$INPUT_MIGRATION_MAP_PATH"
+
+          if [[ -n "$INPUT_AWS_REGION" && ! "$INPUT_AWS_REGION" =~ ^[a-z]{2}-[a-z]+-[0-9]+$ ]]; then
+            echo "::error::Invalid aws_region: '${INPUT_AWS_REGION}'" >&2
+            exit 4
+          fi
+          if [[ -n "$INPUT_AWS_ROLE_ARN" && ! "$INPUT_AWS_ROLE_ARN" =~ ^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$ ]]; then
+            echo "::error::Invalid aws_role_arn: '${INPUT_AWS_ROLE_ARN}'" >&2
+            exit 4
+          fi
+          if [[ -n "$INPUT_EVIDENCE_BUCKET" && ! "$INPUT_EVIDENCE_BUCKET" =~ ^[a-z0-9.-]{3,63}$ ]]; then
+            echo "::error::Invalid evidence_bucket: '${INPUT_EVIDENCE_BUCKET}'" >&2
+            exit 4
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Configure AWS credentials (OIDC role)
+        if: inputs.aws_region != '' && inputs.aws_role_arn != '' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          aws-region: ${{ inputs.aws_region }}
+          role-to-assume: ${{ inputs.aws_role_arn }}
+          role-session-name: ratchet-gate-${{ github.run_id }}
+
+      - name: Configure AWS credentials (static keys)
+        if: inputs.aws_region != '' && inputs.aws_role_arn == '' && secrets.aws_access_key_id != '' && secrets.aws_secret_access_key != '' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          aws-region: ${{ inputs.aws_region }}
+          aws-access-key-id: ${{ secrets.aws_access_key_id }}
+          aws-secret-access-key: ${{ secrets.aws_secret_access_key }}
+          role-session-name: ratchet-gate-${{ github.run_id }}
+
+      - name: Run upstream scanners
+        id: scanners
+        shell: bash
+        env:
+          ENABLE_ZIZMOR: ${{ inputs.enable_zizmor }}
+          ENABLE_CHECKOV: ${{ inputs.enable_checkov }}
+          ENABLE_TRIVY: ${{ inputs.enable_trivy }}
+          ENABLE_GITLEAKS: ${{ inputs.enable_gitleaks }}
+        run: |
+          set -euo pipefail
+          inputs=""
+          statuses=""
+
+          if [[ "$ENABLE_ZIZMOR" == "true" ]]; then
+            if command -v zizmor >/dev/null 2>&1; then
+              set +e
+              zizmor --format sarif . > zizmor.sarif
+              rc=$?
+              set -e
+              echo "zizmor exited with code ${rc}"
+              if [[ -s zizmor.sarif ]]; then
+                inputs+="zizmor=zizmor.sarif"$'\n'
+                statuses+="zizmor=ok"$'\n'
+              else
+                statuses+="zizmor=failed"$'\n'
+              fi
+            else
+              statuses+="zizmor=skipped"$'\n'
+            fi
+          fi
+
+          if [[ "$ENABLE_CHECKOV" == "true" ]]; then
+            if command -v checkov >/dev/null 2>&1; then
+              set +e
+              checkov -d . --output sarif --output-file-path . --quiet
+              set -e
+              if [[ -f results_sarif.sarif ]]; then
+                mv results_sarif.sarif checkov.sarif
+                inputs+="checkov=checkov.sarif"$'\n'
+                statuses+="checkov=ok"$'\n'
+              else
+                statuses+="checkov=failed"$'\n'
+              fi
+            else
+              statuses+="checkov=skipped"$'\n'
+            fi
+          fi
+
+          if [[ "$ENABLE_TRIVY" == "true" ]]; then
+            if command -v trivy >/dev/null 2>&1; then
+              set +e
+              trivy fs --format json --output trivy.json .
+              rc=$?
+              set -e
+              if [[ "$rc" -eq 0 && -s trivy.json ]]; then
+                inputs+="trivy-json=trivy.json"$'\n'
+                statuses+="trivy=ok"$'\n'
+              else
+                statuses+="trivy=failed"$'\n'
+              fi
+            else
+              statuses+="trivy=skipped"$'\n'
+            fi
+          fi
+
+          if [[ "$ENABLE_GITLEAKS" == "true" ]]; then
+            if command -v gitleaks >/dev/null 2>&1; then
+              set +e
+              gitleaks detect --source . --report-format json --report-path gitleaks.json --no-git --exit-code 0
+              rc=$?
+              set -e
+              if [[ "$rc" -eq 0 && -s gitleaks.json ]]; then
+                inputs+="gitleaks-json=gitleaks.json"$'\n'
+                statuses+="gitleaks=ok"$'\n'
+              else
+                statuses+="gitleaks=failed"$'\n'
+              fi
+            else
+              statuses+="gitleaks=skipped"$'\n'
+            fi
+          fi
+
+          {
+            echo "inputs<<EOF"
+            printf '%s' "$inputs"
+            echo "EOF"
+            echo "statuses<<EOF"
+            printf '%s' "$statuses"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run Ratchet Pre-Merge Security Gate
+        id: ratchet
+        uses: Kesab2909/ratchet/action@266d69953af76c879d619ad98cc260f0e71e9bef # v1.0.0
+        env:
+          RATCHET_EVIDENCE_BUCKET: ${{ inputs.evidence_bucket }}
+        with:
+          version: ${{ inputs.version }}
+          target: ${{ inputs.target }}
+          policy_path: ${{ inputs.policy_path }}
+          baseline_path: ${{ inputs.baseline_path }}
+          waivers_path: ${{ inputs.waivers_path }}
+          migration_map_path: ${{ inputs.migration_map_path }}
+          inputs: ${{ steps.scanners.outputs.inputs }}
+          tool_statuses: ${{ steps.scanners.outputs.statuses }}
+          receipt_out: 'ratchet-receipt.json'
+          sarif_out: 'ratchet.sarif'
+          annotations: 'true'
+          comment: 'false'
+          upload_sarif: 'false'
+          run_rules: 'true'
+          github_token: ${{ github.token }}
+
+      - name: Check generated output artifacts
+        if: always()
+        id: check_outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          sarif_exists="false"
+          receipt_exists="false"
+          if [[ -s ratchet.sarif ]]; then
+            sarif_exists="true"
+          fi
+          if [[ -s ratchet-receipt.json ]]; then
+            receipt_exists="true"
+          fi
+          {
+            echo "sarif_exists=${sarif_exists}"
+            echo "receipt_exists=${receipt_exists}"
+          } >> "$GITHUB_OUTPUT"
+
+  upload-sarif:
+    name: Upload Filtered SARIF
+    needs: gate
+    if: always() && inputs.upload_sarif && needs.gate.outputs.sarif_exists == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - name: Download Ratchet artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ratchet-gate-artifacts
+
+      - name: Upload filtered SARIF to GitHub Code Scanning
+        uses: github/codeql-action/upload-sarif@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
+        with:
+          sarif_file: ratchet.sarif
+
+  pr-comment:
+    name: Upsert PR Summary Comment
+    needs: gate
+    if: always() && inputs.comment && github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork && !startsWith(github.event.pull_request.user.login, 'dependabot')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Download Ratchet artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ratchet-gate-artifacts
+
+      - name: Post or update idempotent PR comment
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          VERDICT: ${{ needs.gate.outputs.verdict }}
+          EXIT_CODE: ${{ needs.gate.outputs.exit_code }}
+          DECISION_HASH: ${{ needs.gate.outputs.decision_hash }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$PR_NUMBER" ]]; then
+            exit 0
+          fi
+
+          marker="<!-- ratchet-gate-comment -->"
+          body=$(printf '%s\n## Ratchet Pre-Merge Security Gate\n\n- **Verdict:** `%s` (exit code `%s`)\n- **Decision Hash:** `%s`\n- **Workflow Run:** %s\n' \
+            "$marker" "${VERDICT:-unknown}" "${EXIT_CODE:-unknown}" "${DECISION_HASH:-none}" "$RUN_URL")
+
+          existing_id="$(gh api "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" --paginate --jq ".[] | select(.body | contains(\"${marker}\")) | .id" | head -n 1 || true)"
+          if [[ -n "$existing_id" ]]; then
+            gh api --method PATCH "repos/${GH_REPO}/issues/comments/${existing_id}" -f body="$body" >/dev/null
+          else
+            gh api --method POST "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" -f body="$body" >/dev/null
+          fi
