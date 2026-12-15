@@ -6,7 +6,7 @@ COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w -X github.com/Kesab2909/ratchet/internal/buildinfo.Version=$(VERSION) -X github.com/Kesab2909/ratchet/internal/buildinfo.Commit=$(COMMIT) -X github.com/Kesab2909/ratchet/internal/buildinfo.BuildDate=$(BUILD_DATE)
 
-.PHONY: build test vet lint fuzz proof release-check release-artifacts clean
+.PHONY: build test vet lint fuzz proof release-check release-artifacts install-hooks pre-push-check clean
 
 build:
 	@mkdir -p bin
@@ -76,6 +76,28 @@ release-artifacts:
 	(cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS)
 	@echo "Release artifacts written to dist/:"
 	@cat dist/SHA256SUMS
+
+install-hooks:
+	@hooks_dir="$$(git rev-parse --git-path hooks)"; \
+	hook_path="$${hooks_dir}/pre-push"; \
+	mkdir -p "$$hooks_dir"; \
+	chmod +x scripts/pre-push-hook.sh; \
+	if [[ -e "$$hook_path" ]] && ! grep -q '^# ratchet-managed-pre-push$$' "$$hook_path" 2>/dev/null; then \
+		if [[ "$${FORCE_HOOKS:-0}" != "1" ]]; then \
+			echo "Error: existing custom hook found at $${hook_path}." >&2; \
+			echo "Refusing to clobber it. Chain it manually or re-run with FORCE_HOOKS=1." >&2; \
+			exit 1; \
+		fi; \
+	fi; \
+	cp scripts/pre-push-hook.sh "$$hook_path"; \
+	chmod +x "$$hook_path"; \
+	echo "Installed Ratchet pre-push hook to $${hook_path}"
+
+pre-push-check: build
+	@chmod +x scripts/pre-push-hook.sh; \
+	head_sha="$$(git rev-parse HEAD)"; \
+	head_ref="$$(git symbolic-ref -q HEAD || echo refs/heads/HEAD)"; \
+	printf '%s %s %s %s\n' "$$head_ref" "$$head_sha" "$$head_ref" "0000000000000000000000000000000000000000" | RATCHET_BIN="./bin/ratchet" ./scripts/pre-push-hook.sh
 
 clean:
 	rm -rf bin/ dist/ coverage.out *.prof *.test
