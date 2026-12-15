@@ -1,0 +1,72 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "gitleaks",
+          "version": "8.21.0"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "aws-access-token",
+          "level": "error",
+          "message": {
+            "text": "Synthetic AWS Access Key fixture detected"
+          },
+          "fingerprints": {
+            "gitleaks/v1": "config/legacy.env:aws-access-token:2"
+          },
+          "properties": {
+            "secret": "AKIAIOSFODNN7EXAMPLE"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "config/legacy.env"
+                },
+                "region": {
+                  "startLine": 2,
+                  "snippet": {
+                    "text": "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "generic-api-key",
+          "level": "error",
+          "message": {
+            "text": "Synthetic API token fixture detected"
+          },
+          "fingerprints": {
+            "gitleaks/v1": "config/legacy.env:generic-api-key:3"
+          },
+          "properties": {
+            "secret": "ratchet_lab_synthetic_token_v1_example_9999"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "config/legacy.env"
+                },
+                "region": {
+                  "startLine": 3,
+                  "snippet": {
+                    "text": "SYNTHETIC_API_TOKEN=ratchet_lab_synthetic_token_v1_example_9999"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "schema_version": "1",
+  "repositories": [
+    {
+      "name": "brownfield-platform",
+      "path": "lab/repos/brownfield-platform",
+      "policy_path": ".ratchet.yml",
+      "baseline_path": ".github/ratchet/baseline.json",
+      "expected_entry_count": 9,
+      "expected_integrity_hash": "b1c46c82122f52f5888aff68557eeea8792cc74386a688c8847ec89a54c01710",
+      "tools": ["checkov", "gitleaks", "trivy", "zizmor"],
+      "sarif_inputs": {
+        "zizmor": "artifacts/zizmor.sarif",
+        "checkov": "artifacts/checkov.sarif",
+        "trivy": "artifacts/trivy.sarif",
+        "gitleaks": "artifacts/gitleaks.sarif"
+      },
+      "synthetic_secret_tokens": [
+        "AKIAIOSFODNN7EXAMPLE",
+        "ratchet_lab_synthetic_token_v1_example_9999"
+      ]
+    }
+  ]
+}
