@@ -1,0 +1,13 @@
+version: 2
+default_mode: warn
+fail_on: high
+scope: changed
+tools:
+  zizmor:
+    mode: warn
+  checkov:
+    mode: warn
+  trivy:
+    mode: warn
+  gitleaks:
+    mode: warn

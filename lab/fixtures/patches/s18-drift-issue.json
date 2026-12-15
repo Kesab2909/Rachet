@@ -1,0 +1,10 @@
+{
+  "scenario": "S18",
+  "event": "push",
+  "ref": "refs/heads/main",
+  "scope": "full",
+  "drift_detected": true,
+  "new_cross_file_findings": 1,
+  "resolved_entries": 2,
+  "recommended_action": "Open automated ratchet tighten PR"
+}

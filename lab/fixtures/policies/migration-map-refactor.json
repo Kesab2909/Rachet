@@ -1,0 +1,16 @@
+{
+  "schema_version": "1",
+  "ratchet_version": "1.0.0-dev",
+  "mapping_count": 1,
+  "integrity_hash": "905bd1ab13a1f6aaa97d4880fd79bc1fb5a4d63d60e0c08430a74b156cca3548",
+  "mappings": [
+    {
+      "old_primary_keys": [
+        "checkov|CKV_AWS_20|infra/main.tf|aws_s3_bucket.legacy_artifacts"
+      ],
+      "new_primary_key": "checkov|CKV_AWS_20|infra/storage_v2.tf|aws_s3_bucket.artifacts_v2",
+      "conserved_count": 1,
+      "reason": "Refactored"
+    }
+  ]
+}

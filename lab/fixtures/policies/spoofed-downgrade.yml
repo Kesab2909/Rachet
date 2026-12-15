@@ -1,0 +1,12 @@
+version: 2
+default_mode: shadow
+fail_on: critical
+scope: changed
+suppressions:
+  mode: shadow
+  max_new: 100
+tools:
+  zizmor:
+    mode: shadow
+  checkov:
+    mode: shadow

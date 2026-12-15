@@ -1,0 +1,13 @@
+version: 2
+default_mode: shadow
+fail_on: high
+scope: changed
+tools:
+  zizmor:
+    mode: shadow
+    warn_from: "2026-01-01"
+    enforce_from: "2026-02-01"
+  checkov:
+    mode: shadow
+    warn_from: "2026-01-01"
+    enforce_from: "2026-02-01"

@@ -1,0 +1,12 @@
+{
+  "action": "checks_requested",
+  "repository": {
+    "full_name": "Kesab2909/brownfield-platform"
+  },
+  "merge_group": {
+    "head_sha": "5555555555555555555555555555555555555555",
+    "head_ref": "refs/heads/gh-readonly-queue/main/pr-101-1111111",
+    "base_sha": "1111111111111111111111111111111111111111",
+    "base_ref": "refs/heads/main"
+  }
+}
