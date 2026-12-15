@@ -1,0 +1,176 @@
+name: Ratchet Pre-Merge Security Gate
+
+# Path-filter-free triggers ensure required branch-protection checks
+# never hang in "Expected — Waiting for status to be reported" state.
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+    branches: [main]
+  push:
+    branches: [main]
+
+# Top-level permissions locked down; each job declares least-privilege scopes.
+permissions: {}
+
+jobs:
+  detect-changes:
+    name: Detect Security-Relevant Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      should_scan: ${{ steps.filter.outputs.should_scan }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify changed files
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+
+          # Fail closed: if we cannot prove no relevant files changed, run full scan.
+          should_scan="true"
+          changed_files=""
+
+          if [[ "$EVENT_NAME" == "pull_request" && -n "$BASE_REF" ]]; then
+            if git rev-parse --verify "origin/${BASE_REF}" >/dev/null 2>&1; then
+              changed_files="$(git diff --name-only "origin/${BASE_REF}...HEAD" || true)"
+            fi
+          elif [[ "$EVENT_NAME" == "merge_group" && -n "$MERGE_GROUP_BASE_SHA" ]]; then
+            if git cat-file -e "${MERGE_GROUP_BASE_SHA}^{commit}" 2>/dev/null; then
+              changed_files="$(git diff --name-only "${MERGE_GROUP_BASE_SHA}...HEAD" || true)"
+            fi
+          elif [[ "$EVENT_NAME" == "push" && -n "$PUSH_BEFORE" && "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]]; then
+            if git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+              changed_files="$(git diff --name-only "${PUSH_BEFORE}..${HEAD_SHA}" || true)"
+            fi
+          fi
+
+          if [[ -n "$changed_files" ]]; then
+            relevant_re='(^|/)\.github/(workflows|actions|ratchet)/|^\.ratchet\.yml$|(^|/)action\.(yml|yaml)$|\.(tf|tfvars|hcl|bicep)$|\.tf\.json$|(^|/)(Dockerfile|Containerfile)(\..+)?$|\.dockerfile$|(^|/)(docker-)?compose([^/]*)\.(yml|yaml)$|(^|/)(Chart\.yaml|values[^/]*\.ya?ml)$|(^|/)(go\.(mod|sum)|package(-lock)?\.json|pnpm-lock\.yaml|yarn\.lock|requirements[^/]*\.txt|poetry\.lock|Cargo\.(toml|lock)|Gemfile\.lock|pom\.xml)$|\.(pem|key|p12|pfx|jks|env)$|(^|/)\.env(\..+)?$|(^|/)\.(gitleaks|trivy|checkov|zizmor)'
+            if ! printf '%s\n' "$changed_files" | grep -qE "$relevant_re"; then
+              should_scan="false"
+            fi
+          fi
+
+          echo "should_scan=${should_scan}" >> "$GITHUB_OUTPUT"
+
+  ratchet-gate:
+    name: Ratchet Security Gate
+    needs: detect-changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Early exit when no security-relevant files changed
+        if: needs.detect-changes.outputs.should_scan != 'true'
+        shell: bash
+        run: |
+          echo "No workflow, IaC, container, or secret-relevant files changed; skipping heavy scanners and reporting green check."
+
+      - name: Checkout repository
+        if: needs.detect-changes.outputs.should_scan == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run upstream scanners
+        if: needs.detect-changes.outputs.should_scan == 'true'
+        id: scanners
+        shell: bash
+        run: |
+          set -euo pipefail
+          inputs=""
+          statuses=""
+
+          if command -v zizmor >/dev/null 2>&1; then
+            set +e
+            zizmor --format sarif . > zizmor.sarif
+            rc=$?
+            set -e
+            echo "zizmor exited with code ${rc}"
+            if [[ -s zizmor.sarif ]]; then
+              inputs+="zizmor=zizmor.sarif"$'\n'
+              statuses+="zizmor=ok"$'\n'
+            else
+              statuses+="zizmor=failed"$'\n'
+            fi
+          fi
+
+          if command -v checkov >/dev/null 2>&1; then
+            set +e
+            checkov -d . --output sarif --output-file-path . --quiet
+            set -e
+            if [[ -f results_sarif.sarif ]]; then
+              mv results_sarif.sarif checkov.sarif
+              inputs+="checkov=checkov.sarif"$'\n'
+              statuses+="checkov=ok"$'\n'
+            else
+              statuses+="checkov=failed"$'\n'
+            fi
+          fi
+
+          if command -v trivy >/dev/null 2>&1; then
+            set +e
+            trivy fs --format json --output trivy.json .
+            rc=$?
+            set -e
+            if [[ "$rc" -eq 0 && -s trivy.json ]]; then
+              inputs+="trivy-json=trivy.json"$'\n'
+              statuses+="trivy=ok"$'\n'
+            else
+              statuses+="trivy=failed"$'\n'
+            fi
+          fi
+
+          if command -v gitleaks >/dev/null 2>&1; then
+            set +e
+            gitleaks detect --source . --report-format json --report-path gitleaks.json --no-git --exit-code 0
+            rc=$?
+            set -e
+            if [[ "$rc" -eq 0 && -s gitleaks.json ]]; then
+              inputs+="gitleaks-json=gitleaks.json"$'\n'
+              statuses+="gitleaks=ok"$'\n'
+            else
+              statuses+="gitleaks=failed"$'\n'
+            fi
+          fi
+
+          {
+            echo "inputs<<EOF"
+            printf '%s' "$inputs"
+            echo "EOF"
+            echo "statuses<<EOF"
+            printf '%s' "$statuses"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run Ratchet Pre-Merge Security Gate
+        if: needs.detect-changes.outputs.should_scan == 'true'
+        uses: Kesab2909/ratchet/action@266d69953af76c879d619ad98cc260f0e71e9bef # v1.0.0
+        with:
+          target: ${{ github.base_ref || 'main' }}
+          inputs: ${{ steps.scanners.outputs.inputs }}
+          tool_statuses: ${{ steps.scanners.outputs.statuses }}
+          receipt_out: 'ratchet-receipt.json'
+          sarif_out: 'ratchet.sarif'
+          annotations: 'true'
+          comment: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}
+          run_rules: 'true'
+          github_token: ${{ github.token }}
