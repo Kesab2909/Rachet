@@ -13,6 +13,10 @@ on:
 # Top-level permissions locked down; each job declares least-privilege scopes.
 permissions: {}
 
+concurrency:
+  group: ratchet-gate-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   detect-changes:
     name: Detect Security-Relevant Changes
@@ -171,6 +175,7 @@ jobs:
           receipt_out: 'ratchet-receipt.json'
           sarif_out: 'ratchet.sarif'
           annotations: 'true'
-          comment: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}
+          comment: ${{ github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork && 'true' || 'false' }}
+          upload_sarif: 'false'
           run_rules: 'true'
           github_token: ${{ github.token }}
