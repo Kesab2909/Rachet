@@ -1,75 +1,117 @@
 # Ratchet
 
-**Ratchet** is a single-binary, CI-agnostic pre-merge security gate written in Go (`CGO_ENABLED=0`, zero runtime dependencies). It enforces monotonic security debt burn-down: existing baselined findings are tracked without blocking, while net-new regressions, unapproved baseline inflation, and newly introduced inline suppressions fail closed.
+**Ratchet** is a single-binary, CI-agnostic pre-merge security ratchet and tamper-evident evidence gate (`CGO_ENABLED=0`, zero runtime dependencies). It enforces monotonic security debt burn-down across GitHub Actions, IaC, containers, and secrets (`zizmor`, Checkov, Trivy, Gitleaks), with optional live AWS IAM OIDC trust verification (`R001-LIVE`) and deterministic S3 decision receipt persistence.
+
+- Existing baselined debt is tracked by structural anchor (`PrimaryKey` + `DetailHash`) without blocking unrelated PRs.
+- Net-new regressions, unapproved baseline inflation, expired waivers, and newly added inline suppressions fail closed.
 
 ---
 
-## The 9 Architectural Invariants
+## Honesty Guardrails (What Ratchet Is — and Is Not)
 
-1. **Target-Branch Authority**: `.ratchet.yml`, `.github/ratchet/baseline.json`, `.github/ratchet/waivers.yml`, and `.github/ratchet/migration-map.json` are read exclusively from the target branch (`origin/<target>` or `merge_group` base SHA)—never from the PR working tree.
-2. **Monotonic Subset Enforcement**: If a PR modifies `baseline.json`, `B_PR` must be a strict monotonic subset of `B_merge_base` (`count_PR <= count_base`), allowing only verified `legacy-modified` `detail_hash` updates.
-3. **Expiration-Enforced Waivers**: Waivers require owner, ticket, reason, and `expires_on` (max 90-day lifetime). Expired waivers stop waiving and block on hit.
-4. **Mode-Aware Fail-Closed Scanner Integrity**: Missing or crashed scanners in `enforce` mode fail closed with exit code `3`; `shadow`/`warn` modes degrade to `ScannerDegraded` without resolving debt.
-5. **Rename-Aware Git Tracking**: `git diff --find-renames=90%` remaps moved files to prevent false regressions on `git mv`.
-6. **Scope-Guarded Burn-Down**: `scope: changed` never marks un-scanned files as resolved; `scope: full` partitions resolved debt into `fixed`, `removed`, and `excluded`.
-7. **Inline Suppression & Ignore-File Audit**: Unified diff inspection detects newly added `# zizmor: ignore`, `# checkov: skip`, `# trivy: ignore`, `gitleaks: allow`, and `.trivyignore`/`.gitleaksignore` entries.
-8. **Deterministic `decision_hash`**: Canonical JSON hashing excludes wall-clock timestamps and CI run URLs so identical inputs always yield the exact same `decision_hash`.
-9. **Bootstrap & Anti-Deletion Protection**: Repositories with no baseline history run safely in bootstrap `shadow` mode; deleting an existing `baseline.json` (or setting `RATCHET_INITIALIZED=true` without a baseline) fails closed with exit code `2`.
+1. **Not a Scanner Replacement**: Ratchet wraps, normalizes, and enforces monotonic policy over existing upstream scanners (`zizmor`, Checkov, Trivy, Gitleaks) alongside its targeted built-in rules (`internal/rules/`); it does not replace dedicated SAST, SCA, or secret-scanning engines.
+2. **Pre-Merge CI Gate vs. Runtime Containment**: Ratchet blocks net-new static, IaC, and supply-chain regressions at PR time. It does **not** provide runtime kernel, filesystem, or process containment (such as CellBlock); `R004` checks static workflow configuration only.
+3. **Bounded Rename & Substitution Heuristics**: Automatic rename tracking uses `git diff --find-renames=90%` (`internal/gitctx/renames.go`), and Pass 2 residual pairing (`internal/match/pass2_3.go`) uses 1-to-1 source-line/column order within the same `PrimaryKey`. Major refactors below `90%` similarity or cross-file splits require an explicit `migration-map.json` (`ratchet rebase` / `ratchet migrate`).
+4. **`scope: changed` vs. `scope: full` Cross-File Ripple Trade-Off**: Evaluating only changed files (`scope: changed`) prevents noisy false-positive blocking on untouched files, but edits to shared modules or variables can introduce findings in untouched callers. Running `ratchet drift` / `ratchet check --scope full` reconciles default-branch drift asynchronously on `main`.
+5. **Technical Evidence, Not Compliance Certification**: `ratchet evidence` (`SOC2ControlAttestation` in `internal/evidence/collector.go`) generates deterministic, auditor-reviewable technical evidence bundles (`decision_hash`, `SHA256SUMS`); it does **not** constitute SOC 2 or regulatory compliance certification.
 
 ---
 
-## 5-Minute Quickstart
+## Architecture & Execution Pipeline
 
-1. **Initialize baseline and starter policy** (`default_mode: shadow`):
-   ```bash
-   ratchet baseline init \
-     --input zizmor=zizmor.sarif \
-     --input trivy-json=trivy.json \
-     --write-policy
-   ```
-2. **Add the GitHub Actions Composite Action** (see `templates/github-workflow-pr.yml` or `action/action.yml`):
-   ```yaml
-   - uses: Kesab2909/ratchet/action@v1.0.0
-     with:
-       target: ${{ github.base_ref || 'main' }}
-       inputs: |
-         zizmor=zizmor.sarif
-         trivy-json=trivy.json
-   ```
-3. **Schedule gradual rollout** in `.ratchet.yml` using `warn_from` and `enforce_from` UTC dates (`shadow` -> `warn` -> `enforce`).
+```text
+  [Upstream Scanners: zizmor / Checkov / Trivy / Gitleaks]
+                      │  (bounded JSON/SARIF, path-sanitized)
+                      ▼
+  1. Hostile-Input SARIF/YAML Ingestion    (internal/ingest/)
+                      │
+                      ▼
+  2. Structural Anchor Extraction          (internal/model/, internal/rules/)
+                      │
+                      ▼
+  3. Zero-Checkout origin/<target> Context (internal/gitctx/)
+     + 90% Rename Remapping                (reads .ratchet.yml & baseline.json from target)
+                      │
+                      ▼
+  4. Pass 1–3 Multiplicity Matching Engine (internal/match/)
+     (Pass 1 Exact -> Pass 2 Legacy-Modified -> Pass 3 Surplus/Deficit)
+                      │
+                      ▼
+  5. Integrity & Decision Hashing          (internal/baseline/store.go, internal/engine/hash.go)
+     (integrity_hash + deterministic decision_hash)
+                      │
+                      ▼
+  6. Sanitized PR Comment / SARIF          (internal/emit/)
+     + Optional AWS OIDC & S3 Receipt Sink (internal/cloud/aws/)
+```
+
+Deep-dive documentation:
+- [Architecture & Non-Circular Release Design](docs/DESIGN.md)
+- [Threat Model & Honesty Guardrails](docs/THREAT_MODEL.md)
+- [Deployment, CODEOWNERS & Rulesets Runbook](docs/DEPLOYMENT.md)
 
 ---
 
-## CLI Reference
+## 60-Second Quickstart
 
-| Subcommand | Purpose |
+```bash
+# 1. Initialize baseline.json (Schema v2) and starter .ratchet.yml (shadow mode)
+ratchet baseline init \
+  --input zizmor=zizmor.sarif \
+  --input trivy-json=trivy.json \
+  --write-policy
+
+# 2. Run local pre-push gate against origin/main (or install .git/hooks/pre-push)
+ratchet check --local --target main
+make install-hooks
+```
+
+To enforce in GitHub Actions without path-filter hangs on `pull_request` and `merge_group`, copy `action/caller-template.yml` or call `.github/workflows/gate.yml` via `workflow_call` pinned to a 40-character commit SHA.
+
+---
+
+## CLI Reference & Exit Codes
+
+| Command | Purpose |
 | --- | --- |
-| `ratchet check` | Evaluate PR changes against target-branch policy, baseline, waivers, and suppressions |
-| `ratchet baseline init` | Initialize `.github/ratchet/baseline.json` (Schema v2) from scanner outputs |
-| `ratchet tighten` | Monotonically burn down `baseline.json` for scanned tools as findings are fixed |
-| `ratchet rebase` | Generate signed `migration-map.json` for manual `PrimaryKey` renames (`--map old=new`) |
-| `ratchet migrate` | Auto-generate `migration-map.json` across scanner rule upgrades (`--to tool=path`) |
-| `ratchet evidence` | Collect tamper-evident monthly SOC 2 governance bundle (`evidence-YYYY-MM.json`, `.md`, `SHA256SUMS`) |
-| `ratchet explain` | Explain `receipt.json` classifications (`new`, `legacy-modified`, `legacy`, `waived`) and remediation |
-| `ratchet doctor` | Run pre-flight Git, governance artifact, `CODEOWNERS`, and scanner `PATH` diagnostics |
-| `ratchet version` | Print build version, commit, build date, Go version, and platform (`--json`) |
+| `ratchet baseline init` | Initialize `.github/ratchet/baseline.json` (Schema v2) and starter `.ratchet.yml` |
+| `ratchet check --local --target main` | Evaluate local or CI changes against target-branch policy, baseline, and waivers |
+| `ratchet tighten` | Monotonically burn down `baseline.json` as baselined findings are fixed |
+| `ratchet rebase` | Generate `migration-map.json` for manual `PrimaryKey` renames (`--map old=new`) |
+| `ratchet drift` | Reconcile default-branch drift asynchronously under `scope: full` |
+| `ratchet rollout` | Onboard repositories progressively across `shadow` -> `warn` -> `enforce` |
+| `ratchet evidence` | Collect monthly technical evidence bundle (`evidence-YYYY-MM.json`, `.md`, `SHA256SUMS`) |
+| `ratchet doctor` | Run pre-flight Git, governance, `CODEOWNERS`, and scanner `PATH` diagnostics |
 
-### Canonical Exit Codes
+### Exit Codes (`0`–`5`)
 
 | Code | Name | Meaning |
 | --- | --- | --- |
 | `0` | `pass` | Clean PR, `shadow`/`warn` mode, or degraded non-enforce scanner |
-| `1` | `regressions` | Blocking net-new findings, expired waiver hits, or blocked inline suppressions |
-| `2` | `integrity_fail` | Tampered/malformed `baseline.json`, `waivers.yml`, `migration-map.json`, subset violation, or deleted baseline |
-| `3` | `scanner_error` | Missing, crashed, or corrupt scanner output for an `enforce`-mode tool |
-| `4` | `config_error` | Invalid `.ratchet.yml` or malformed CLI flags |
+| `1` | `regressions` | Blocking net-new findings, escalated legacy-modified findings, expired waivers, or blocked inline suppressions |
+| `2` | `integrity_fail` | Tampered/malformed baseline or waivers, `B_PR` subset violation, or deleted baseline (`RATCHET_INITIALIZED=true`) |
+| `3` | `scanner_error` | Missing, crashed, oversized, or corrupt scanner output in `enforce` mode |
+| `4` | `config_error` | Invalid `.ratchet.yml`, malformed CLI flags, or invalid pre-push hook stdin |
 | `5` | `internal_error` | Unexpected internal/IO error |
 
 ---
 
-## Security Model Highlights
+## Honest Comparison Matrix
 
-- **Bounded Ingestion**: Hard ceilings on SARIF/JSON payloads (`64 MiB`), YAML files (`1 MiB`), result counts (`100,000`), and string lengths (`4,096` bytes).
-- **Path Traversal & Symlink Guards**: Rejects `..`, absolute paths, Windows drive prefixes, URL-encoded traversals, and symlinks escaping the repository root.
-- **Output Sanitization**: Escapes `%0A`/`%0D`/`::` in GitHub workflow annotations and neutralizes HTML tags and `@mentions` in Markdown PR comments and step summaries.
-- **Fork & Bot Safety**: Skips GitHub PR comment API calls on fork PRs and `dependabot[bot]` / `renovate[bot]` contexts.
+| Capability | Ratchet | Raw SARIF Upload (Code Scanning) | Naive Baseline Diff Scripts | Enterprise ASPM Platforms |
+| --- | --- | --- | --- | --- |
+| **Line-number & rename invariance** | Structural `PrimaryKey` + `DetailHash` + `--find-renames=90%` | Partial fingerprint heuristics | Breaks on line shifts & `git mv` | Varies by vendor |
+| **Monotonic anti-tamper baselines** | Schema v2 `integrity_hash` + `B_PR <= B_merge_base` | No | Usually plain JSON diff | Managed server-side |
+| **Target-branch policy authority** | Reads `origin/<target>` via `git show` | Reads workflow/default branch | Often reads untrusted PR tree | SaaS control plane |
+| **Fork & Dependabot PR safety** | Least-privilege job isolation + bot/fork skip | Read-only check, no PR comment | Frequently fails on read-only tokens | Requires external token setup |
+| **Deployment footprint** | Single `CGO_ENABLED=0` binary (zero runtime deps) | GitHub-hosted only | Custom scripts per repo | SaaS / DB infrastructure |
+
+---
+
+## Open-Source Core & Commercial Tiers
+
+| Tier | Scope & Capabilities |
+| --- | --- |
+| **Open-Source Core (`Apache-2.0`, [LICENSE](LICENSE))** | Full single-binary CLI (`check`, `baseline`, `tighten`, `rebase`, `migrate`, `evidence`, `explain`, `doctor`), composite action (`action/action.yml`), reusable workflow (`.github/workflows/gate.yml`), caller template (`action/caller-template.yml`), and AWS OIDC/S3 integration (`deploy/aws-terraform/`). |
+| **Commercial Pilot / Fleet Onboarding** | Guided multi-repo rollout (`shadow` -> `warn` -> `enforce`), custom rule-pack authoring, `CODEOWNERS`/Rulesets hardening, and migration-map engineering for legacy repositories. |
+| **Managed Audit-Evidence Package** | Automated S3 evidence sink provisioning, monthly `decision_hash` / `SHA256SUMS` evidence packaging workflows, and technical control-mapping walkthroughs for external auditors. |
