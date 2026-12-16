@@ -97,6 +97,20 @@ Executed via `bash ./proof/benchmark.sh --out /tmp/ratchet-bench.json` (`N=10` m
 | **Ratchet CI** (`.github/workflows/ci.yml`) | `49715266364` | `main` (`push`) | `success` | https://github.com/Kesab2909/Rachet/actions/runs/49715266364 |
 | **Ratchet Self-Gate** (`.github/workflows/ratchet-gate.yml`) | `49714896197` | `feat/phase-49-proof-workflow-and-publisher` (`pull_request`) | `success` | https://github.com/Kesab2909/Rachet/actions/runs/49714896197 |
 | **Ratchet Proof & Benchmark** (`.github/workflows/proof.yml`) | `49714896312` | `feat/phase-49-proof-workflow-and-publisher` (`pull_request`) | `success` | https://github.com/Kesab2909/Rachet/actions/runs/49714896312 |
+| **Ratchet Release** (`.github/workflows/release.yml`) | `49720944011` | `v1.0.0` (`tag` / `ae33e5f`) | `success` | https://github.com/Kesab2909/Rachet/actions/runs/49720944011 |
+
+### Live `v1.0.0` Supply-Chain Release Receipt
+- **Release Tag**: `v1.0.0` (commit `ae33e5f61407bd99169b0bd4f289cb7538fa97c0`)
+- **Release URL**: https://github.com/Kesab2909/Rachet/releases/tag/v1.0.0
+- **Workflow Run**: https://github.com/Kesab2909/Rachet/actions/runs/49720944011 (`build-and-verify` + `publish-release` with SLSA build provenance attestation)
+- **Verified `SHA256SUMS` Asset**:
+```text
+9bb845e4b5f30bccd9ba838311ba3fce2d19e5cd494af314fce673fd87acf0b7  ratchet_1.0.0_darwin_amd64.tar.gz
+311f556182d38e483737b6485291bd786c591a84d50436b1287f3ffdc8a939a4  ratchet_1.0.0_darwin_arm64.tar.gz
+5a0c8348b1da8e025f831ce294c78da9fc080b3aad2fec8e87a8c84735900576  ratchet_1.0.0_linux_amd64.tar.gz
+c6a7846f1b96f00d4e3fbc882f7d30133d97f885dda66cac6dbf231daf3f0ffc  ratchet_1.0.0_linux_arm64.tar.gz
+2e33dce36435e456d89fc0d9181c230650d607836ae0c44950e948ca2e44b2b8  ratchet_1.0.0_windows_amd64.zip
+```
 
 ### Optional Live Cloud Configuration Disclosure
 - In `.github/workflows/proof.yml`, `publish-proof-evidence` executes only on `push` to `refs/heads/main` and skips S3 upload with an explicit notice when `vars.RATCHET_EVIDENCE_BUCKET` is unset (and in fork/unconfigured environments). When `RATCHET_EVIDENCE_BUCKET`, `AWS_REGION`, and `AWS_ROLE_ARN` are configured, OIDC federation and `aws s3 cp` fail closed on upload errors.
