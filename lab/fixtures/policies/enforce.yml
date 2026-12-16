@@ -1,0 +1,16 @@
+version: 2
+default_mode: enforce
+fail_on: high
+scope: changed
+suppressions:
+  mode: enforce
+  max_new: 0
+tools:
+  zizmor:
+    mode: enforce
+  checkov:
+    mode: enforce
+  trivy:
+    mode: enforce
+  gitleaks:
+    mode: enforce

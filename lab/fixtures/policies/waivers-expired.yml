@@ -1,0 +1,9 @@
+version: 1
+waivers:
+  - primary_key: "checkov|CKV_AWS_20|infra/main.tf|aws_s3_bucket.legacy_artifacts"
+    count: 1
+    owner: "@secops"
+    ticket: "SEC-402"
+    reason: "Expired temporary exception"
+    issued_on: "2026-09-01"
+    expires_on: "2026-10-01"

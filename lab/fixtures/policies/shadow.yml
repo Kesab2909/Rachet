@@ -1,0 +1,13 @@
+version: 2
+default_mode: shadow
+fail_on: high
+scope: changed
+tools:
+  zizmor:
+    mode: shadow
+  checkov:
+    mode: shadow
+  trivy:
+    mode: shadow
+  gitleaks:
+    mode: shadow

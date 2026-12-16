@@ -1,0 +1,11 @@
+--- a/infra/main.tf
++++ b/infra/main.tf
+@@ -14,3 +14,8 @@
+     }]
+   })
+ }
++
++resource "aws_s3_bucket" "new_unencrypted" {
++  bucket = "brownfield-new-unencrypted"
++  acl    = "public-read"
++}

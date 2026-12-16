@@ -1,0 +1,159 @@
+{
+  "schema_version": "1",
+  "stages": [
+    {
+      "id": "S1",
+      "name": "Clean onboarding (baseline init)",
+      "event_fixture": "lab/fixtures/events/pull_request.json",
+      "policy_fixture": "lab/fixtures/policies/shadow.yml",
+      "sarif_fixture": "lab/repos/brownfield-platform/artifacts/checkov.sarif",
+      "expected_exit_code": 0
+    },
+    {
+      "id": "S2",
+      "name": "Net-new finding regression",
+      "event_fixture": "lab/fixtures/events/pull_request.json",
+      "policy_fixture": "lab/fixtures/policies/enforce.yml",
+      "sarif_fixture": "lab/fixtures/sarif/net-new-regression.sarif",
+      "patch_fixture": "lab/fixtures/patches/s02-net-new-regression.patch",
+      "expected_exit_code": 1
+    },
+    {
+      "id": "S3",
+      "name": "Line-shift / file-rename (>= 90% similarity) invariance",
+      "event_fixture": "lab/fixtures/events/pull_request.json",
+      "policy_fixture": "lab/fixtures/policies/enforce.yml",
+      "sarif_fixture": "lab/fixtures/sarif/renamed-file.sarif",
+      "expected_exit_code": 0
+    },
+    {
+      "id": "S4",
+      "name": "Target-branch migration-map.json < 90% refactor remap",
+      "event_fixture": "lab/fixtures/events/pull_request.json",
+      "policy_fixture": "lab/fixtures/policies/enforce.yml",
+      "sarif_fixture": "lab/fixtures/sarif/refactor-post-split.sarif",
+      "migration_map_fixture": "lab/fixtures/policies/migration-map-refactor.json",
+      "expected_exit_code": 0
+    },
+    {
+      "id": "S5",
+      "name": "Baseline tampering & deletion with RATCHET_INITIALIZED=true",
+      "event_fixture": "lab/fixtures/events/pull_request.json",
+      "policy_fixture": "lab/fixtures/policies/enforce.yml",
+      "state_fixture": "lab/fixtures/patches/s05-baseline-tamper.json",
+      "expected_exit_code": 2
+    },
+    {
+      "id": "S6",
+      "name": "Post-merge policy enforcement ladder (shadow -> warn -> enforce)",
+      "event_fixture": "lab/fixtures/events/push.json",
+      "policy_fixture": "lab/fixtures/policies/ladder.yml",
+      "expected_exit_code": 0
+    },
+    {
+      "id": "S7",
+      "name": "Ratchet tighten debt burn-down",
+      "event_fixture": "lab/fixtures/events/push.json",
+      "policy_fixture": "lab/fixtures/policies/scope-full.yml",
+      "sarif_fixture": "lab/fixtures/sarif/tighten-reduced.sarif",
+      "expected_exit_code": 0
+    },
+    {
+      "id": "S8",
+      "name": "Active vs expired waiver lifecycle",
+      "event_fixture": "lab/fixtures/events/pull_request.json",
+      "policy_fixture": "lab/fixtures/policies/enforce.yml",
+      "waivers_active_fixture": "lab/fixtures/policies/waivers-active.yml",
+      "waivers_expired_fixture": "lab/fixtures/policies/waivers-expired.yml",
+      "expected_exit_code": 1
+    },
+    {
+      "id": "S9",
+      "name": "Fail-closed scanner error in enforce mode vs degraded warn",
+      "event_fixture": "lab/fixtures/events/pull_request.json",
+      "policy_fixture": "lab/fixtures/policies/enforce.yml",
+      "expected_exit_code": 3
+    },
+    {
+      "id": "S10",
+      "name": "Fork and Dependabot read-only comment skip",
+      "event_fixture": "lab/fixtures/events/pull_request_fork.json",
+      "secondary_event_fixture": "lab/fixtures/events/pull_request_dependabot.json",
+      "policy_fixture": "lab/fixtures/policies/enforce.yml",
+      "expected_exit_code": 0
+    },
+    {
+      "id": "S11",
+      "name": "Mode matrix (shadow, warn, enforce)",
+      "event_fixture": "lab/fixtures/events/pull_request.json",
+      "policy_fixture": "lab/fixtures/policies/warn.yml",
+      "expected_exit_code": 0
+    },
+    {
+      "id": "S12",
+      "name": "Action version bump (@v3 -> @v4 legacy-modified without escalation)",
+      "event_fixture": "lab/fixtures/events/pull_request.json",
+      "policy_fixture": "lab/fixtures/policies/enforce.yml",
+      "sarif_fixture": "lab/fixtures/sarif/legacy-modified-bump.sarif",
+      "expected_exit_code": 0
+    },
+    {
+      "id": "S13",
+      "name": "PR-branch policy downgrade spoofing ignored in favor of origin/main",
+      "event_fixture": "lab/fixtures/events/pull_request.json",
+      "policy_fixture": "lab/fixtures/policies/enforce.yml",
+      "spoofed_policy_fixture": "lab/fixtures/policies/spoofed-downgrade.yml",
+      "sarif_fixture": "lab/fixtures/sarif/net-new-regression.sarif",
+      "expected_exit_code": 1
+    },
+    {
+      "id": "S14",
+      "name": "Inline suppression & ignore-file diff audit violation",
+      "event_fixture": "lab/fixtures/events/pull_request.json",
+      "policy_fixture": "lab/fixtures/policies/enforce.yml",
+      "state_fixture": "lab/fixtures/patches/s14-suppression-diff.json",
+      "expected_exit_code": 1
+    },
+    {
+      "id": "S15",
+      "name": "Scanner rule-ID upgrade via ratchet migrate",
+      "event_fixture": "lab/fixtures/events/pull_request.json",
+      "policy_fixture": "lab/fixtures/policies/enforce.yml",
+      "sarif_fixture": "lab/fixtures/sarif/rule-upgrade-v2.sarif",
+      "migration_map_fixture": "lab/fixtures/policies/migration-map-refactor.json",
+      "expected_exit_code": 0
+    },
+    {
+      "id": "S16",
+      "name": "merge_group base SHA evaluation",
+      "event_fixture": "lab/fixtures/events/merge_group.json",
+      "policy_fixture": "lab/fixtures/policies/enforce.yml",
+      "sarif_fixture": "lab/repos/brownfield-platform/artifacts/checkov.sarif",
+      "expected_exit_code": 0
+    },
+    {
+      "id": "S17",
+      "name": "Adversarial workflow-command / Markdown / bidi Unicode sanitization",
+      "event_fixture": "lab/fixtures/events/pull_request.json",
+      "policy_fixture": "lab/fixtures/policies/enforce.yml",
+      "sarif_fixture": "lab/fixtures/sarif/adversarial-injection.sarif",
+      "expected_exit_code": 0
+    },
+    {
+      "id": "S18",
+      "name": "Direct-push ratchet drift issue payload",
+      "event_fixture": "lab/fixtures/events/push.json",
+      "policy_fixture": "lab/fixtures/policies/scope-full.yml",
+      "state_fixture": "lab/fixtures/patches/s18-drift-issue.json",
+      "expected_exit_code": 0
+    },
+    {
+      "id": "S19",
+      "name": "Multiplicity surplus on existing PrimaryKey",
+      "event_fixture": "lab/fixtures/events/pull_request.json",
+      "policy_fixture": "lab/fixtures/policies/enforce.yml",
+      "sarif_fixture": "lab/fixtures/sarif/multiplicity-surplus.sarif",
+      "expected_exit_code": 1
+    }
+  ]
+}

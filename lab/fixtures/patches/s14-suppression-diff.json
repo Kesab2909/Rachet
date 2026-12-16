@@ -1,0 +1,8 @@
+{
+  "scenario": "S14",
+  "description": "Ignore-file bypass attempt adding a .trivyignore suppression entry on a PR branch",
+  "target_file": ".trivyignore",
+  "added_line": "CVE-2022-41723",
+  "suppressions_max_new": 0,
+  "expected_exit_code": 1
+}

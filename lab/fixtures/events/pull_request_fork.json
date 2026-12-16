@@ -1,0 +1,30 @@
+{
+  "action": "opened",
+  "number": 102,
+  "repository": {
+    "full_name": "Kesab2909/brownfield-platform"
+  },
+  "pull_request": {
+    "number": 102,
+    "title": "docs: external contributor fix",
+    "user": {
+      "login": "external-contributor"
+    },
+    "base": {
+      "ref": "main",
+      "sha": "1111111111111111111111111111111111111111",
+      "repo": {
+        "full_name": "Kesab2909/brownfield-platform",
+        "fork": false
+      }
+    },
+    "head": {
+      "ref": "patch-1",
+      "sha": "3333333333333333333333333333333333333333",
+      "repo": {
+        "full_name": "external-contributor/brownfield-platform",
+        "fork": true
+      }
+    }
+  }
+}

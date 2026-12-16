@@ -1,0 +1,22 @@
+{
+  "schema_version": "2",
+  "ratchet_version": "1.0.0-dev",
+  "scanner_versions": {
+    "checkov": "3.2.0"
+  },
+  "entry_count": 1,
+  "integrity_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "entries": [
+    {
+      "primary_key": "checkov|CKV_AWS_20|infra/main.tf|aws_s3_bucket.legacy_artifacts",
+      "tool": "checkov",
+      "rule_id": "CKV_AWS_20",
+      "file": "infra/main.tf",
+      "anchor": "aws_s3_bucket.legacy_artifacts",
+      "detail_hash": "7585696518afda2b891c3ac29e4bec7fc626dd8f364e4c7667604be2d6507dd5",
+      "count": 99,
+      "severity": "high",
+      "first_seen": "2026-12-15T17:48:53Z"
+    }
+  ]
+}

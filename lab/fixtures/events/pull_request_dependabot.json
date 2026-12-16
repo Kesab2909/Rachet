@@ -1,0 +1,30 @@
+{
+  "action": "opened",
+  "number": 103,
+  "repository": {
+    "full_name": "Kesab2909/brownfield-platform"
+  },
+  "pull_request": {
+    "number": 103,
+    "title": "chore(deps): bump golang.org/x/net",
+    "user": {
+      "login": "dependabot[bot]"
+    },
+    "base": {
+      "ref": "main",
+      "sha": "1111111111111111111111111111111111111111",
+      "repo": {
+        "full_name": "Kesab2909/brownfield-platform",
+        "fork": false
+      }
+    },
+    "head": {
+      "ref": "dependabot/go_modules/golang.org/x/net-0.23.0",
+      "sha": "4444444444444444444444444444444444444444",
+      "repo": {
+        "full_name": "Kesab2909/brownfield-platform",
+        "fork": false
+      }
+    }
+  }
+}

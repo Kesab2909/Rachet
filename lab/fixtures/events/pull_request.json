@@ -1,0 +1,30 @@
+{
+  "action": "opened",
+  "number": 101,
+  "repository": {
+    "full_name": "Kesab2909/brownfield-platform"
+  },
+  "pull_request": {
+    "number": 101,
+    "title": "feat: update infrastructure",
+    "user": {
+      "login": "alice-dev"
+    },
+    "base": {
+      "ref": "main",
+      "sha": "1111111111111111111111111111111111111111",
+      "repo": {
+        "full_name": "Kesab2909/brownfield-platform",
+        "fork": false
+      }
+    },
+    "head": {
+      "ref": "feat/infra-update",
+      "sha": "2222222222222222222222222222222222222222",
+      "repo": {
+        "full_name": "Kesab2909/brownfield-platform",
+        "fork": false
+      }
+    }
+  }
+}
