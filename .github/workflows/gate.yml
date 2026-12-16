@@ -32,12 +32,12 @@ on:
         description: 'Ratchet release tag (e.g. v1.0.1) or "local".'
         required: false
         type: string
-        default: 'v1.0.0'
+        default: 'v1.0.1'
       ratchet_sha256sums_sha256:
         description: 'Optional expected lowercase 64-char SHA-256 hex digest of SHA256SUMS.'
         required: false
         type: string
-        default: ''
+        default: 'be1908c30c75729404b4f5894faf29a404507fa0c4a427b82bc401e7b42b9edf'
       enable_zizmor:
         description: 'Run zizmor GitHub Actions workflow scanner.'
         required: false
@@ -275,7 +275,7 @@ jobs:
 
       - name: Run Ratchet Pre-Merge Security Gate
         id: ratchet
-        uses: Kesab2909/ratchet/action@266d69953af76c879d619ad98cc260f0e71e9bef # v1.0.0
+        uses: Kesab2909/ratchet/action@3a1f55ba3db5ec6dcb98e6b6dc50ff7b7afc32d4 # v1.0.1
         env:
           RATCHET_EVIDENCE_BUCKET: ${{ inputs.evidence_bucket }}
         with:
