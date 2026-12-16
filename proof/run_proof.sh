@@ -4,6 +4,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 BIN="${RATCHET_BIN:-${REPO_ROOT}/bin/ratchet}"
+if [[ "$BIN" != /* ]]; then
+  mkdir -p "$(dirname "$BIN")"
+  BIN="$(cd "$(dirname "$BIN")" && pwd)/$(basename "$BIN")"
+fi
 
 if [[ ! -x "$BIN" ]]; then
   echo "Building ratchet binary (${BIN})..."
