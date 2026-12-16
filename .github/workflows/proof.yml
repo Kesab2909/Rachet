@@ -117,4 +117,4 @@ jobs:
             echo "Notice: AWS S3 evidence variables are not fully configured; skipping S3 proof evidence upload."
             exit 0
           fi
-          aws s3 cp /tmp/ratchet-proof/ "s3://${RATCHET_EVIDENCE_BUCKET}/proof/${COMMIT_SHA}/" --recursive
+          aws s3 cp /tmp/ratchet-proof/ "s3://${RATCHET_EVIDENCE_BUCKET}/evidence/proof/${COMMIT_SHA}/" --recursive
