@@ -22,7 +22,7 @@ export GIT_COMMITTER_EMAIL="proof@ratchet.local"
 START_EPOCH="$(date +%s)"
 STAGE_START_EPOCH="$START_EPOCH"
 PASS_COUNT=0
-TOTAL_STAGES=31
+TOTAL_STAGES=37
 SUMMARY_ROWS=()
 
 extract_decision_hash() {
@@ -787,6 +787,112 @@ git -C "$L13" add .ratchet.yml && git -C "$L13" commit -m "spoof policy to shado
 (cd "$L13" && run_expect_code 1 L13 "$BIN" check --local --target main --input "checkov=${LAB_FIXTURES}/sarif/net-new-regression.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l13-receipt.json" >/dev/null)
 assert_json L13 "${WORK_DIR}/l13-receipt.json" 'd["exit_code"] == 1 and d["verdict"] == "block"'
 pass_stage L13 "Lab S13: PR policy spoofing ignored in favor of origin/main authority (exit 1)" 1 "${WORK_DIR}/l13-receipt.json"
+
+# L14 — Lab S14: Inline Suppression & Ignore-File Diff Audit
+L14="$(init_lab_repo_from_seed lab-s14 true)"
+cp "${LAB_FIXTURES}/policies/enforce.yml" "${L14}/.ratchet.yml"
+git -C "$L14" add .ratchet.yml && git -C "$L14" commit -m "enforce suppressions" >/dev/null
+git -C "$L14" push origin main >/dev/null 2>&1
+git -C "$L14" checkout -b pr/l14 >/dev/null 2>&1
+SUPP_FILE="$(python3 -c "import json; print(json.load(open('${LAB_FIXTURES}/patches/s14-suppression-diff.json'))['target_file'])")"
+SUPP_LINE="$(python3 -c "import json; print(json.load(open('${LAB_FIXTURES}/patches/s14-suppression-diff.json'))['added_line'])")"
+printf '%s\n' "$SUPP_LINE" >"${L14}/${SUPP_FILE}"
+git -C "$L14" add "$SUPP_FILE" && git -C "$L14" commit -m "add ignore-file suppression" >/dev/null
+(cd "$L14" && run_expect_code 1 L14 "$BIN" check --local --target main --input "checkov=artifacts/checkov.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l14-receipt.json" >/dev/null)
+assert_json L14 "${WORK_DIR}/l14-receipt.json" 'd["exit_code"] == 1 and d["verdict"] == "block" and d["counts"]["new_suppressions"] >= 1'
+pass_stage L14 "Lab S14: Ignore-file suppression diff audit blocks PR (exit 1)" 1 "${WORK_DIR}/l14-receipt.json"
+
+# L15 — Lab S15: Scanner Upgrade Migration (ratchet migrate / rule-upgrade-v2.sarif)
+L15="$(init_lab_repo_from_seed lab-s15 false)"
+cp "${LAB_FIXTURES}/policies/enforce.yml" "${L15}/.ratchet.yml"
+python3 - "${WORK_DIR}/l15-v1.sarif" <<'PY'
+import json, sys
+doc = {
+    "version": "2.1.0",
+    "runs": [{"tool": {"driver": {"name": "Checkov", "version": "3.2.0"}}, "results": [{
+        "ruleId": "CKV_AWS_20_LEGACY",
+        "level": "error",
+        "message": {"text": "S3 Bucket has an ACL defined which allows public READ access"},
+        "properties": {"resource": "aws_s3_bucket.artifacts_v2"},
+        "locations": [{"physicalLocation": {"artifactLocation": {"uri": "infra/storage_v2.tf"}, "region": {"startLine": 1, "snippet": {"text": "acl = \"public-read\""}}}}]
+    }]}]
+}
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    json.dump(doc, f)
+PY
+(cd "$L15" && run_expect_code 0 L15 "$BIN" baseline init --input "checkov=${WORK_DIR}/l15-v1.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --out .github/ratchet/baseline.json --force >/dev/null)
+git -C "$L15" add . && git -C "$L15" commit -m "v1 baseline" >/dev/null
+git -C "$L15" push origin main >/dev/null 2>&1
+(cd "$L15" && run_expect_code 0 L15 "$BIN" migrate --to "checkov=${LAB_FIXTURES}/sarif/rule-upgrade-v2.sarif" --out-baseline .github/ratchet/baseline.json --json >"${WORK_DIR}/l15-mig.json")
+assert_json L15 "${WORK_DIR}/l15-mig.json" 'd["mapped_count"] == 1 and d["mapping_count"] == 1'
+git -C "$L15" add . && git -C "$L15" commit -m "migrate baseline to v2 rules" >/dev/null
+git -C "$L15" push origin main >/dev/null 2>&1
+git -C "$L15" checkout -b pr/l15 >/dev/null 2>&1
+echo "# post-migrate" >>"${L15}/README.md"
+git -C "$L15" add . && git -C "$L15" commit -m "pr check" >/dev/null
+(cd "$L15" && run_expect_code 0 L15 "$BIN" check --local --target main --input "checkov=${LAB_FIXTURES}/sarif/rule-upgrade-v2.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l15-receipt.json" >/dev/null)
+assert_json L15 "${WORK_DIR}/l15-receipt.json" 'd["exit_code"] == 0 and d["counts"]["new"] == 0'
+pass_stage L15 "Lab S15: Scanner rule-ID upgrade via ratchet migrate preserves count (exit 0)" 0 "${WORK_DIR}/l15-receipt.json"
+
+# L16 — Lab S16: merge_group Base SHA Evaluation
+L16="$(init_lab_repo_from_seed lab-s16 true)"
+cp "${LAB_FIXTURES}/policies/enforce.yml" "${L16}/.ratchet.yml"
+git -C "$L16" add .ratchet.yml && git -C "$L16" commit -m "enforce on main" >/dev/null
+git -C "$L16" push origin main >/dev/null 2>&1
+MG_BASE_SHA="$(git -C "$L16" rev-parse HEAD)"
+git -C "$L16" checkout -b merge-queue/l16 >/dev/null 2>&1
+echo "# merge queue" >>"${L16}/README.md"
+git -C "$L16" add . && git -C "$L16" commit -m "queued PR" >/dev/null
+(cd "$L16" && run_expect_code 0 L16 "$BIN" check --local --target main --event merge_group --merge-group-base-sha "$MG_BASE_SHA" --input "checkov=artifacts/checkov.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l16-clean.json" >/dev/null)
+assert_json L16 "${WORK_DIR}/l16-clean.json" 'd["exit_code"] == 0 and d["verdict"] == "pass"'
+(cd "$L16" && run_expect_code 1 L16 "$BIN" check --local --target main --event merge_group --merge-group-base-sha "$MG_BASE_SHA" --input "checkov=${LAB_FIXTURES}/sarif/net-new-regression.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l16-block.json" >/dev/null)
+assert_json L16 "${WORK_DIR}/l16-block.json" 'd["exit_code"] == 1 and d["verdict"] == "block"'
+pass_stage L16 "Lab S16: merge_group base SHA evaluation (clean=0, regression=1)" 1 "${WORK_DIR}/l16-block.json"
+
+# L17 — Lab S17: Adversarial Workflow Command, Markdown & Unicode Injection Sanitization
+L17="$(init_lab_repo_from_seed lab-s17 false)"
+(cd "$L17" && run_expect_code 0 L17 "$BIN" baseline init --input "checkov=artifacts/checkov.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --out .github/ratchet/baseline.json --force >/dev/null)
+cp "${LAB_FIXTURES}/policies/enforce.yml" "${L17}/.ratchet.yml"
+git -C "$L17" add .ratchet.yml .github/ratchet/baseline.json && git -C "$L17" commit -m "enforce on main without zizmor baseline" >/dev/null
+git -C "$L17" push origin main >/dev/null 2>&1
+git -C "$L17" checkout -b pr/l17 >/dev/null 2>&1
+echo "# adversarial" >>"${L17}/workflows/legacy-ci.yml"
+git -C "$L17" add . && git -C "$L17" commit -m "pr change" >/dev/null
+(cd "$L17" && run_expect_code 1 L17 "$BIN" check --local --target main --input "zizmor=${LAB_FIXTURES}/sarif/adversarial-injection.sarif" --input "checkov=artifacts/checkov.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --annotations --summary-out "${WORK_DIR}/l17-summary.md" --receipt-out "${WORK_DIR}/l17-receipt.json" >"${WORK_DIR}/l17-ann.txt")
+if grep -q "^::error::spoofed" "${WORK_DIR}/l17-ann.txt"; then
+  fail_stage L17 "unescaped workflow command line in annotations"
+fi
+if ! grep -q "%250A" "${WORK_DIR}/l17-ann.txt"; then
+  fail_stage L17 "expected URL-encoded %250A in annotations"
+fi
+if grep -q "<script>" "${WORK_DIR}/l17-summary.md" || grep -q "@admin" "${WORK_DIR}/l17-summary.md"; then
+  fail_stage L17 "raw HTML or @mention leaked into step summary"
+fi
+if python3 -c 'import sys; s=open(sys.argv[1],encoding="utf-8").read(); sys.exit(0 if "\u202e" in s else 1)' "${WORK_DIR}/l17-summary.md"; then
+  fail_stage L17 "raw bidi U+202E leaked into step summary"
+fi
+pass_stage L17 "Lab S17: Adversarial workflow command, HTML, mention & bidi Unicode neutralized" 1 "${WORK_DIR}/l17-receipt.json"
+
+# L18 — Lab S18: Direct-Push Default-Branch Drift Detection (scope: full)
+L18="$(init_lab_repo_from_seed lab-s18 true)"
+cp "${LAB_FIXTURES}/policies/scope-full.yml" "${L18}/.ratchet.yml"
+git -C "$L18" add .ratchet.yml && git -C "$L18" commit -m "direct push scope full" >/dev/null
+git -C "$L18" push origin main >/dev/null 2>&1
+(cd "$L18" && run_expect_code 1 L18 "$BIN" check --local --target main --event push --scope full --input "checkov=${LAB_FIXTURES}/sarif/net-new-regression.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l18-receipt.json" >/dev/null)
+assert_json L18 "${WORK_DIR}/l18-receipt.json" 'd["exit_code"] == 1 and d["scope"] == "full" and d["counts"]["new"] >= 1 and len(d["decision_hash"]) == 64'
+pass_stage L18 "Lab S18: Direct-push default-branch drift detected under scope: full (exit 1)" 1 "${WORK_DIR}/l18-receipt.json"
+
+# L19 — Lab S19: Multiplicity Surplus (count Increase on Existing PrimaryKey)
+L19="$(init_lab_repo_from_seed lab-s19 true)"
+cp "${LAB_FIXTURES}/policies/enforce.yml" "${L19}/.ratchet.yml"
+git -C "$L19" add .ratchet.yml && git -C "$L19" commit -m "enforce on main" >/dev/null
+git -C "$L19" push origin main >/dev/null 2>&1
+git -C "$L19" checkout -b pr/l19 >/dev/null 2>&1
+echo "# duplicate finding" >>"${L19}/README.md"
+git -C "$L19" add . && git -C "$L19" commit -m "pr change" >/dev/null
+(cd "$L19" && run_expect_code 1 L19 "$BIN" check --local --target main --input "checkov=${LAB_FIXTURES}/sarif/multiplicity-surplus.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l19-receipt.json" >/dev/null)
+assert_json L19 "${WORK_DIR}/l19-receipt.json" 'd["exit_code"] == 1 and d["verdict"] == "block" and d["counts"]["new"] == 1 and d["counts"]["legacy"] >= 1'
+pass_stage L19 "Lab S19: Multiplicity surplus on existing PrimaryKey blocked (exit 1)" 1 "${WORK_DIR}/l19-receipt.json"
 
 END_EPOCH="$(date +%s)"
 ELAPSED=$((END_EPOCH - START_EPOCH))
