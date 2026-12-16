@@ -102,6 +102,21 @@ Executed via `bash ./proof/benchmark.sh --out /tmp/ratchet-bench.json` (`N=10` m
 | **Ratchet Release (`v1.0.1`)** (`.github/workflows/release.yml`) | `49838386940` | `v1.0.1` (`tag` / `3a1f55b`) | `success` | https://github.com/Kesab2909/ratchet/actions/runs/49838386940 |
 | **Ratchet CI (Cross-OS Matrix)** (`.github/workflows/ci.yml`) | `49844856946` | `phase-3/pin-release-checksum-in-gate` (`pull_request`) | `success` | https://github.com/Kesab2909/ratchet/actions/runs/49844856946 |
 | **Ratchet Hosted Benchmark** (`.github/workflows/benchmark.yml`) | `49929767343` | `phase-4/hosted-benchmarks-and-verified-ledger` (`pull_request`) | `success` | https://github.com/Kesab2909/ratchet/actions/runs/49929767343 |
+| **Ratchet Release (`v1.0.2`)** (`.github/workflows/release.yml`) | `49933188507` | `v1.0.2` (`tag` / `91089d4`) | `success` | https://github.com/Kesab2909/ratchet/actions/runs/49933188507 |
+
+### Live `v1.0.2` Supply-Chain Release Receipt
+- **Release Tag**: `v1.0.2` (commit `91089d4ef7cf3e1e28779cbd97764255b2ea632b`)
+- **Release URL**: https://github.com/Kesab2909/ratchet/releases/tag/v1.0.2
+- **Workflow Run**: https://github.com/Kesab2909/ratchet/actions/runs/49933188507 (`build-and-verify` + `publish-release` with SLSA build provenance attestation)
+- **`SHA256SUMS` Manifest SHA-256**: `03cbb283b4ae7e31a0c9e91ece8ba12811b7a7d3c64052dae6ce37857dadc936` (pinned in `.github/workflows/gate.yml` and `action/caller-template.yml`)
+- **Verified `SHA256SUMS` Asset**:
+```text
+217dbd7ae3a46d34b748f483f609b7f2bef314e3fd352bd375495d9a9bb4b121  ratchet_1.0.2_darwin_amd64.tar.gz
+35ff37c1d1277d3f65a37c9322e7232c06dbaee07d82abc3235e7f39bc06e67e  ratchet_1.0.2_darwin_arm64.tar.gz
+46bcba2c0f83e571871a13ebbdc76df87a82f54a80af7a19a0b553456d803b0f  ratchet_1.0.2_linux_amd64.tar.gz
+e57ad3392cb126f7df0ddaf37e68df19354aecde259724acd143e42513cb9d09  ratchet_1.0.2_linux_arm64.tar.gz
+1e68efeef9c868d5e7ed891b2c50c56b1da0da6fc12fb35c3de80bacb88c837b  ratchet_1.0.2_windows_amd64.zip
+```
 
 ### Live `v1.0.1` Supply-Chain Release Receipt
 - **Release Tag**: `v1.0.1` (commit `3a1f55ba3db5ec6dcb98e6b6dc50ff7b7afc32d4`)
