@@ -98,6 +98,48 @@ Executed via `bash ./proof/benchmark.sh --out /tmp/ratchet-bench.json` (`N=10` m
 | **Ratchet Self-Gate** (`.github/workflows/ratchet-gate.yml`) | `49714896197` | `feat/phase-49-proof-workflow-and-publisher` (`pull_request`) | `success` | https://github.com/Kesab2909/ratchet/actions/runs/49714896197 |
 | **Ratchet Proof & Benchmark** (`.github/workflows/proof.yml`) | `49714896312` | `feat/phase-49-proof-workflow-and-publisher` (`pull_request`) | `success` | https://github.com/Kesab2909/ratchet/actions/runs/49714896312 |
 | **Ratchet Release** (`.github/workflows/release.yml`) | `49720944011` | `v1.0.0` (`tag` / `ae33e5f`) | `success` | https://github.com/Kesab2909/ratchet/actions/runs/49720944011 |
+| **Ratchet Proof & Benchmark (Keyless OIDC)** (`.github/workflows/proof.yml`) | `49837445133` | `main` (`push` / `3a1f55b`) | `success` | https://github.com/Kesab2909/ratchet/actions/runs/49837445133 |
+| **Ratchet Release (`v1.0.1`)** (`.github/workflows/release.yml`) | `49838386940` | `v1.0.1` (`tag` / `3a1f55b`) | `success` | https://github.com/Kesab2909/ratchet/actions/runs/49838386940 |
+| **Ratchet CI (Cross-OS Matrix)** (`.github/workflows/ci.yml`) | `49844856946` | `phase-3/pin-release-checksum-in-gate` (`pull_request`) | `success` | https://github.com/Kesab2909/ratchet/actions/runs/49844856946 |
+| **Ratchet Hosted Benchmark** (`.github/workflows/benchmark.yml`) | `49929767343` | `phase-4/hosted-benchmarks-and-verified-ledger` (`pull_request`) | `success` | https://github.com/Kesab2909/ratchet/actions/runs/49929767343 |
+
+### Live `v1.0.1` Supply-Chain Release Receipt
+- **Release Tag**: `v1.0.1` (commit `3a1f55ba3db5ec6dcb98e6b6dc50ff7b7afc32d4`)
+- **Release URL**: https://github.com/Kesab2909/ratchet/releases/tag/v1.0.1
+- **Workflow Run**: https://github.com/Kesab2909/ratchet/actions/runs/49838386940 (`build-and-verify` `3m31s` + `publish-release` `15s` with SLSA build provenance attestation)
+- **`SHA256SUMS` Manifest SHA-256**: `be1908c30c75729404b4f5894faf29a404507fa0c4a427b82bc401e7b42b9edf` (pinned in `.github/workflows/gate.yml` and `action/caller-template.yml`)
+- **Verified `SHA256SUMS` Asset**:
+```text
+5ed50708917e2d4b2e23a33866946a026a475542411ec6e0085712a00c257737  ratchet_1.0.1_darwin_amd64.tar.gz
+ff185b25436aa4ca94ec2ceda888c4653ee06576b005857cf84ccfd539024f21  ratchet_1.0.1_darwin_arm64.tar.gz
+5dbf7c503efdccce9ab72a66e1a3ab9d3d18489ba72c01b05de9fd658a240ad9  ratchet_1.0.1_linux_amd64.tar.gz
+87edea0de7192b0f4716458f6035d14a225728a28e9243a827a62697b96c7043  ratchet_1.0.1_linux_arm64.tar.gz
+53c8dce9284a5c7828255ada3e903e9b3544a0462f928cb661e10e549afe3269  ratchet_1.0.1_windows_amd64.zip
+```
+
+### Cross-OS `decision_hash` Determinism Proof (Run `49844856946`)
+- `Cross-OS Determinism (ubuntu-latest)` (`2m52s`): https://github.com/Kesab2909/ratchet/actions/runs/49844856946/job/153600302022
+- `Cross-OS Determinism (windows-latest)` (`3m16s`): https://github.com/Kesab2909/ratchet/actions/runs/49844856946/job/153600414235
+- `Cross-OS Determinism (macos-latest)` (`3m47s`): https://github.com/Kesab2909/ratchet/actions/runs/49844856946/job/153600296710
+- `Verify Cross-OS decision_hash Equality` (`7s`): https://github.com/Kesab2909/ratchet/actions/runs/49844856946/job/153607230730
+
+### 10-Run Hosted-Runner Benchmark (`ubuntu-latest`, Run `49929767343`)
+Executed `zizmor@1.5.2`, `trivy@v0.77.0`, `gitleaks@v8.30.1`, and `checkov@3.4.15` alongside `./bin/ratchet check` for 1 warm-up + 10 measured runs against `lab/repos/brownfield-platform/` (`benchmark-hosted.json` artifact):
+
+| Component | Median (ms) | p95 (ms) | Share of Gate |
+| --- | ---: | ---: | ---: |
+| **Upstream Scanners** (`zizmor`, `trivy`, `gitleaks`, `checkov`) | `3758.801` | `3985.321` | `98.93%` |
+| **Ratchet Check** (`./bin/ratchet check`) | `40.779` | `124.737` | `1.07%` |
+| **Total End-to-End Gate** | `3801.046` | `4025.634` | `100.00%` |
+
+### `ratchet-lab` Verification & Real Public Repository Baseline Receipt
+- **`lab/` Verification Scenarios** (`proof/run_proof.sh`, `37/37` passed in `22s`):
+  - `L10` (Fork & Dependabot PRs skip comment mutation on read-only tokens, zero cloud credentials): `exit=0`, `decision_hash=d2d39ee7cb29`.
+  - `L16` (`merge_group` base SHA evaluation: clean=0, regression=1): `exit=1`, `decision_hash=daa034afb5ba`.
+  - `L18` (Direct-push default-branch drift detected under `scope: full`): `exit=1`, `decision_hash=97ccc52c477c`.
+- **Read-Only Public Repository Baseline Scan** (**spf13/cobra**, commit `27be41434d8149d6d08273b751ec070ad9bf6479`, non-shallow read-only clone, zero external PRs/modifications):
+  - Command: `ratchet check --local --target main --mode shadow --scope full`
+  - Observed receipt: `verdict=pass`, `exit_code=0`, `bootstrap_mode=true`, `decision_hash=8ee076f30b85e73fc82933619881f3b3a2d4e4c72c1668508d99f8b35c71ecd6`.
 
 ### Live `v1.0.0` Supply-Chain Release Receipt
 - **Release Tag**: `v1.0.0` (commit `ae33e5f61407bd99169b0bd4f289cb7538fa97c0`)

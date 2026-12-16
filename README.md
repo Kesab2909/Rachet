@@ -49,6 +49,7 @@ Deep-dive documentation:
 - [Architecture & Non-Circular Release Design](docs/DESIGN.md)
 - [Threat Model & Honesty Guardrails](docs/THREAT_MODEL.md)
 - [Deployment, CODEOWNERS & Rulesets Runbook](docs/DEPLOYMENT.md)
+- [Auditable Verification Ledger](VERIFIED.md) (`v1.0.1` SLSA release, 3-OS `decision_hash` equality, keyless OIDC S3 evidence proof, and `40.779 ms` / `1.07%` median hosted-runner overhead)
 
 ---
 

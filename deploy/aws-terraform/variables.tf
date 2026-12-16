@@ -20,7 +20,7 @@ variable "github_repo_subs" {
   description = "Exact GitHub OIDC subject claims allowed to assume the verifier role."
   type        = list(string)
   default = [
-    "repo:Kesab2909/ratchet:ref:refs/heads/main",
+    "repo:Kesab2909@184584927/ratchet@1498970206:ref:refs/heads/main",
   ]
 }
 
