@@ -8,9 +8,9 @@ branding:
 
 inputs:
   version:
-    description: 'Ratchet release tag (e.g. v1.0.1) or "local" when binary_path is provided.'
+    description: 'Ratchet release tag (e.g. v1.0.2) or "local" when binary_path is provided.'
     required: false
-    default: 'v1.0.1'
+    default: 'v1.0.2'
   ratchet_sha256sums_sha256:
     description: 'Optional expected lowercase 64-char SHA-256 hex digest of the downloaded SHA256SUMS file (fail-closed when set).'
     required: false

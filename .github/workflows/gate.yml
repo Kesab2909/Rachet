@@ -29,15 +29,15 @@ on:
         type: string
         default: '.github/ratchet/migration-map.json'
       version:
-        description: 'Ratchet release tag (e.g. v1.0.1) or "local".'
+        description: 'Ratchet release tag (e.g. v1.0.2) or "local".'
         required: false
         type: string
-        default: 'v1.0.1'
+        default: 'v1.0.2'
       ratchet_sha256sums_sha256:
         description: 'Optional expected lowercase 64-char SHA-256 hex digest of SHA256SUMS.'
         required: false
         type: string
-        default: 'be1908c30c75729404b4f5894faf29a404507fa0c4a427b82bc401e7b42b9edf'
+        default: '03cbb283b4ae7e31a0c9e91ece8ba12811b7a7d3c64052dae6ce37857dadc936'
       enable_zizmor:
         description: 'Run zizmor GitHub Actions workflow scanner.'
         required: false
@@ -275,7 +275,7 @@ jobs:
 
       - name: Run Ratchet Pre-Merge Security Gate
         id: ratchet
-        uses: Kesab2909/ratchet/action@3a1f55ba3db5ec6dcb98e6b6dc50ff7b7afc32d4 # v1.0.1
+        uses: Kesab2909/ratchet/action@91089d4ef7cf3e1e28779cbd97764255b2ea632b # v1.0.2
         env:
           RATCHET_EVIDENCE_BUCKET: ${{ inputs.evidence_bucket }}
         with:

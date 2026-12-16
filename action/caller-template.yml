@@ -176,10 +176,10 @@ jobs:
 
       - name: Run Ratchet Pre-Merge Security Gate
         if: needs.detect-changes.outputs.should_scan == 'true'
-        uses: Kesab2909/ratchet/action@3a1f55ba3db5ec6dcb98e6b6dc50ff7b7afc32d4 # v1.0.1
+        uses: Kesab2909/ratchet/action@91089d4ef7cf3e1e28779cbd97764255b2ea632b # v1.0.2
         with:
-          version: 'v1.0.1'
-          ratchet_sha256sums_sha256: 'be1908c30c75729404b4f5894faf29a404507fa0c4a427b82bc401e7b42b9edf'
+          version: 'v1.0.2'
+          ratchet_sha256sums_sha256: '03cbb283b4ae7e31a0c9e91ece8ba12811b7a7d3c64052dae6ce37857dadc936'
           target: ${{ github.base_ref || 'main' }}
           inputs: ${{ steps.scanners.outputs.inputs }}
           tool_statuses: ${{ steps.scanners.outputs.statuses }}
