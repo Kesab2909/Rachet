@@ -201,9 +201,20 @@ func TestRepositoryWorkflowsAndActionsSecurityInvariants(t *testing.T) {
 		t.Fatalf("read .github/workflows/ci.yml: %v", err)
 	}
 	ciText := string(ciRaw)
-	for _, want := range []string{"go mod tidy", "git diff --exit-code go.mod go.sum"} {
+	for _, want := range []string{
+		"go mod tidy",
+		"git diff --exit-code go.mod go.sum",
+		"cross-os-determinism:",
+		"ubuntu-latest",
+		"macos-latest",
+		"windows-latest",
+		"verify-cross-os-decision-hash:",
+		"needs: cross-os-determinism",
+		"GITHUB_STEP_SUMMARY",
+		"0c5f656106c430748858ae459c41c9eed09a1e01e5f42015d80c8fe34740d173",
+	} {
 		if !strings.Contains(ciText, want) {
-			t.Fatalf(".github/workflows/ci.yml must enforce tidy modules (%q missing)", want)
+			t.Fatalf(".github/workflows/ci.yml missing required invariant %q", want)
 		}
 	}
 }

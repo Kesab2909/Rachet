@@ -29,10 +29,15 @@ on:
         type: string
         default: '.github/ratchet/migration-map.json'
       version:
-        description: 'Ratchet release tag (e.g. v1.0.0) or "local".'
+        description: 'Ratchet release tag (e.g. v1.0.1) or "local".'
         required: false
         type: string
         default: 'v1.0.0'
+      ratchet_sha256sums_sha256:
+        description: 'Optional expected lowercase 64-char SHA-256 hex digest of SHA256SUMS.'
+        required: false
+        type: string
+        default: ''
       enable_zizmor:
         description: 'Run zizmor GitHub Actions workflow scanner.'
         required: false
@@ -275,6 +280,7 @@ jobs:
           RATCHET_EVIDENCE_BUCKET: ${{ inputs.evidence_bucket }}
         with:
           version: ${{ inputs.version }}
+          ratchet_sha256sums_sha256: ${{ inputs.ratchet_sha256sums_sha256 }}
           target: ${{ inputs.target }}
           policy_path: ${{ inputs.policy_path }}
           baseline_path: ${{ inputs.baseline_path }}
