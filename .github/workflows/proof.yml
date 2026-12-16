@@ -72,8 +72,22 @@ jobs:
           set -euo pipefail
           (cd /tmp/ratchet-proof && sha256sum -c SHA256SUMS)
 
+      - name: Detect configured AWS authentication mode
+        id: aws-auth-mode
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]; then
+            echo "static_keys=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "static_keys=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Configure AWS credentials (static CI keys when configured)
-        if: vars.RATCHET_EVIDENCE_BUCKET != '' && vars.AWS_REGION != '' && secrets.AWS_ACCESS_KEY_ID != '' && secrets.AWS_SECRET_ACCESS_KEY != ''
+        if: vars.RATCHET_EVIDENCE_BUCKET != '' && vars.AWS_REGION != '' && steps.aws-auth-mode.outputs.static_keys == 'true'
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -82,7 +96,7 @@ jobs:
           role-session-name: ratchet-proof-${{ github.run_id }}
 
       - name: Configure AWS OIDC credentials (when configured without static keys)
-        if: vars.RATCHET_EVIDENCE_BUCKET != '' && vars.AWS_REGION != '' && vars.AWS_ROLE_ARN != '' && (secrets.AWS_ACCESS_KEY_ID == '' || secrets.AWS_SECRET_ACCESS_KEY == '')
+        if: vars.RATCHET_EVIDENCE_BUCKET != '' && vars.AWS_REGION != '' && vars.AWS_ROLE_ARN != '' && steps.aws-auth-mode.outputs.static_keys != 'true'
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           aws-region: ${{ vars.AWS_REGION }}
@@ -95,7 +109,7 @@ jobs:
           RATCHET_EVIDENCE_BUCKET: ${{ vars.RATCHET_EVIDENCE_BUCKET }}
           AWS_REGION: ${{ vars.AWS_REGION }}
           AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
-          HAS_AWS_STATIC_KEYS: ${{ secrets.AWS_ACCESS_KEY_ID != '' && secrets.AWS_SECRET_ACCESS_KEY != '' }}
+          HAS_AWS_STATIC_KEYS: ${{ steps.aws-auth-mode.outputs.static_keys }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
