@@ -22,7 +22,7 @@ export GIT_COMMITTER_EMAIL="proof@ratchet.local"
 START_EPOCH="$(date +%s)"
 STAGE_START_EPOCH="$START_EPOCH"
 PASS_COUNT=0
-TOTAL_STAGES=25
+TOTAL_STAGES=31
 SUMMARY_ROWS=()
 
 extract_decision_hash() {
@@ -698,6 +698,95 @@ assert_json L07 "${WORK_DIR}/l07-receipt.json" 'd["exit_code"] == 0 and d["count
 (cd "$L07" && run_expect_code 0 L07 "$BIN" tighten --input "checkov=${LAB_FIXTURES}/sarif/tighten-reduced.sarif" --json >"${WORK_DIR}/l07-tighten.json")
 assert_json L07 "${L07}/.github/ratchet/baseline.json" "d['entry_count'] == 8 and d['integrity_hash'] != '${ORIG_HASH}'"
 pass_stage L07 "Lab S7: Deterministic debt burn-down & ratchet tighten updates baseline (exit 0)" 0 "${WORK_DIR}/l07-receipt.json"
+
+# L08 — Lab S8: Expired Waiver Hard Re-Blocking
+L08="$(init_lab_repo_from_seed lab-s8 false)"
+(cd "$L08" && run_expect_code 0 L08 "$BIN" baseline init --input "checkov=${LAB_FIXTURES}/sarif/tighten-reduced.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --out .github/ratchet/baseline.json --force >/dev/null)
+cp "${LAB_FIXTURES}/policies/enforce.yml" "${L08}/.ratchet.yml"
+cp "${LAB_FIXTURES}/policies/waivers-expired.yml" "${L08}/.github/ratchet/waivers.yml"
+git -C "$L08" add .ratchet.yml .github/ratchet/baseline.json .github/ratchet/waivers.yml && git -C "$L08" commit -m "expired waiver on main" >/dev/null
+git -C "$L08" push origin main >/dev/null 2>&1
+git -C "$L08" checkout -b pr/l08 >/dev/null 2>&1
+echo "# expired waiver test" >>"${L08}/README.md"
+git -C "$L08" add . && git -C "$L08" commit -m "pr change" >/dev/null
+(cd "$L08" && run_expect_code 1 L08 "$BIN" check --local --target main --input "checkov=artifacts/checkov.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l08-receipt.json" >/dev/null)
+assert_json L08 "${WORK_DIR}/l08-receipt.json" 'd["verdict"] == "block" and d["exit_code"] == 1 and d["counts"]["waived"] == 0 and d["counts"]["expired_waiver_hits"] >= 1'
+pass_stage L08 "Lab S8: Expired waiver stops waiving and blocks fail-closed (exit 1)" 1 "${WORK_DIR}/l08-receipt.json"
+
+# L09 — Lab S9: Fail-Closed Scanner Error vs. Degraded Telemetry
+L09="$(init_lab_repo_from_seed lab-s9 true)"
+cp "${LAB_FIXTURES}/policies/enforce.yml" "${L09}/.ratchet.yml"
+git -C "$L09" add .ratchet.yml && git -C "$L09" commit -m "enforce policy" >/dev/null
+git -C "$L09" push origin main >/dev/null 2>&1
+git -C "$L09" checkout -b pr/l09 >/dev/null 2>&1
+echo "# scanner error test" >>"${L09}/README.md"
+git -C "$L09" add . && git -C "$L09" commit -m "pr change" >/dev/null
+printf '{bad-sarif\n' >"${WORK_DIR}/l09-bad.sarif"
+(cd "$L09" && run_expect_code 3 L09 "$BIN" check --local --target main --input "zizmor=${WORK_DIR}/l09-bad.sarif" --input "checkov=artifacts/checkov.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" >/dev/null 2>&1)
+(cd "$L09" && run_expect_code 0 L09 "$BIN" check --local --target main --mode warn --tool-status zizmor=failed --input "checkov=artifacts/checkov.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l09-warn.json" >/dev/null)
+assert_json L09 "${WORK_DIR}/l09-warn.json" 'd["exit_code"] == 0 and d["scanner_statuses"]["zizmor"] == "degraded"'
+pass_stage L09 "Lab S9: Scanner error fails closed in enforce (exit 3) and degrades in warn (exit 0)" 0 "${WORK_DIR}/l09-warn.json"
+
+# L10 — Lab S10: Fork & Dependabot Read-Only Context Guard
+L10="$(init_lab_repo_from_seed lab-s10 true)"
+FORK_PR_NUM="$(python3 -c "import json; print(json.load(open('${LAB_FIXTURES}/events/pull_request_fork.json'))['number'])")"
+BOT_AUTHOR="$(python3 -c "import json; print(json.load(open('${LAB_FIXTURES}/events/pull_request_dependabot.json'))['pull_request']['user']['login'])")"
+git -C "$L10" checkout -b pr/l10 >/dev/null 2>&1
+echo "# fork pr" >>"${L10}/README.md"
+git -C "$L10" add . && git -C "$L10" commit -m "fork change" >/dev/null
+(cd "$L10" && run_expect_code 0 L10 "$BIN" check --local --target main --input "checkov=artifacts/checkov.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --comment --is-fork --pr-number "$FORK_PR_NUM" --repo Kesab2909/brownfield-platform --github-token readonly-tok --github-api-url https://127.0.0.1:1 --receipt-out "${WORK_DIR}/l10-fork.json" >/dev/null)
+(cd "$L10" && run_expect_code 1 L10 "$BIN" check --local --target main --input "checkov=${LAB_FIXTURES}/sarif/net-new-regression.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --comment --pr-author "$BOT_AUTHOR" --pr-number "$FORK_PR_NUM" --repo Kesab2909/brownfield-platform --github-token readonly-tok --github-api-url https://127.0.0.1:1 >/dev/null)
+pass_stage L10 "Lab S10: Fork & Dependabot PRs skip comment mutation on read-only tokens (exit 0/1)" 0 "${WORK_DIR}/l10-fork.json"
+
+# L11 — Lab S11: Enforcement Mode Matrix (shadow vs. warn vs. enforce)
+L11="$(init_lab_repo_from_seed lab-s11 true)"
+cp "${LAB_FIXTURES}/policies/shadow.yml" "${L11}/.ratchet.yml"
+git -C "$L11" add .ratchet.yml && git -C "$L11" commit -m "policy shadow" >/dev/null
+git -C "$L11" push origin main >/dev/null 2>&1
+git -C "$L11" checkout -b pr/l11 >/dev/null 2>&1
+echo "# mode matrix" >>"${L11}/README.md"
+git -C "$L11" add . && git -C "$L11" commit -m "mode matrix change" >/dev/null
+(cd "$L11" && run_expect_code 0 L11 "$BIN" check --local --target main --input "checkov=${LAB_FIXTURES}/sarif/net-new-regression.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l11-shadow.json" >/dev/null)
+assert_json L11 "${WORK_DIR}/l11-shadow.json" 'd["exit_code"] == 0 and d["verdict"] == "pass" and d["counts"]["blocking"] == 0'
+git -C "$L11" checkout -q main
+cp "${LAB_FIXTURES}/policies/warn.yml" "${L11}/.ratchet.yml"
+git -C "$L11" add .ratchet.yml && git -C "$L11" commit -m "policy warn" >/dev/null
+git -C "$L11" push origin main >/dev/null 2>&1
+git -C "$L11" checkout -q pr/l11
+(cd "$L11" && run_expect_code 0 L11 "$BIN" check --local --target main --input "checkov=${LAB_FIXTURES}/sarif/net-new-regression.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l11-warn.json" >/dev/null)
+assert_json L11 "${WORK_DIR}/l11-warn.json" 'd["exit_code"] == 0 and d["verdict"] == "pass" and d["counts"]["blocking"] == 0 and d["counts"]["new"] >= 1'
+git -C "$L11" checkout -q main
+cp "${LAB_FIXTURES}/policies/enforce.yml" "${L11}/.ratchet.yml"
+git -C "$L11" add .ratchet.yml && git -C "$L11" commit -m "policy enforce" >/dev/null
+git -C "$L11" push origin main >/dev/null 2>&1
+git -C "$L11" checkout -q pr/l11
+(cd "$L11" && run_expect_code 1 L11 "$BIN" check --local --target main --input "checkov=${LAB_FIXTURES}/sarif/net-new-regression.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l11-enforce.json" >/dev/null)
+assert_json L11 "${WORK_DIR}/l11-enforce.json" 'd["exit_code"] == 1 and d["verdict"] == "block" and d["counts"]["blocking"] >= 1'
+pass_stage L11 "Lab S11: Enforcement mode matrix (shadow=0, warn=0, enforce=1) verified" 1 "${WORK_DIR}/l11-enforce.json"
+
+# L12 — Lab S12: Action Version Bump (@v3 -> @v4) legacy-modified Invariance
+L12="$(init_lab_repo_from_seed lab-s12 true)"
+cp "${LAB_FIXTURES}/policies/warn.yml" "${L12}/.ratchet.yml"
+git -C "$L12" add .ratchet.yml && git -C "$L12" commit -m "warn mode for version bump" >/dev/null
+git -C "$L12" push origin main >/dev/null 2>&1
+git -C "$L12" checkout -b pr/l12 >/dev/null 2>&1
+echo "# action bump" >>"${L12}/README.md"
+git -C "$L12" add . && git -C "$L12" commit -m "bump checkout action v3 to v4" >/dev/null
+(cd "$L12" && run_expect_code 0 L12 "$BIN" check --local --target main --input "zizmor=${LAB_FIXTURES}/sarif/legacy-modified-bump.sarif" --input "checkov=artifacts/checkov.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l12-receipt.json" >/dev/null)
+assert_json L12 "${WORK_DIR}/l12-receipt.json" 'd["exit_code"] == 0 and d["counts"]["legacy_modified"] >= 1 and d["counts"]["new"] == 0'
+pass_stage L12 "Lab S12: Action version bump classified as legacy-modified (exit 0)" 0 "${WORK_DIR}/l12-receipt.json"
+
+# L13 — Lab S13: PR Policy Spoofing Rejection
+L13="$(init_lab_repo_from_seed lab-s13 true)"
+cp "${LAB_FIXTURES}/policies/enforce.yml" "${L13}/.ratchet.yml"
+git -C "$L13" add .ratchet.yml && git -C "$L13" commit -m "enforce on main" >/dev/null
+git -C "$L13" push origin main >/dev/null 2>&1
+git -C "$L13" checkout -b pr/l13 >/dev/null 2>&1
+cp "${LAB_FIXTURES}/policies/spoofed-downgrade.yml" "${L13}/.ratchet.yml"
+git -C "$L13" add .ratchet.yml && git -C "$L13" commit -m "spoof policy to shadow on PR" >/dev/null
+(cd "$L13" && run_expect_code 1 L13 "$BIN" check --local --target main --input "checkov=${LAB_FIXTURES}/sarif/net-new-regression.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l13-receipt.json" >/dev/null)
+assert_json L13 "${WORK_DIR}/l13-receipt.json" 'd["exit_code"] == 1 and d["verdict"] == "block"'
+pass_stage L13 "Lab S13: PR policy spoofing ignored in favor of origin/main authority (exit 1)" 1 "${WORK_DIR}/l13-receipt.json"
 
 END_EPOCH="$(date +%s)"
 ELAPSED=$((END_EPOCH - START_EPOCH))
