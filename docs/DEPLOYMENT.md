@@ -64,6 +64,12 @@ Configure a Repository Ruleset (or Classic Branch Protection) targeting `main`:
    - This repository intentionally uses `enforce_admins: false` and a single CODEOWNER (`@Kesab2909`) for solo maintenance. Team and enterprise repositories should set `enforce_admins: true` and require multi-reviewer CODEOWNERS approval.
 5. **Self-Gate Dogfooding vs. Client SHA Pinning**:
    - `.github/workflows/ratchet-gate.yml` intentionally executes `./bin/ratchet` built from the PR's own commit for self-dogfooding. Client repositories must pin `Kesab2909/ratchet/.github/workflows/gate.yml@<commit-sha>` and `Kesab2909/ratchet/action@<commit-sha>` by full 40-character commit SHA.
+   - Pass `ratchet_sha256sums_sha256` on `action/action.yml` or `.github/workflows/gate.yml` to pin the downloaded `SHA256SUMS` manifest itself.
+   - Pinned upstream scanner versions & Linux x86_64 SHA-256 digests:
+     - `zizmor` `1.5.2` (`zizmor-1.5.2-py3-none-manylinux_2_28_x86_64.whl`): `0c5f656106c430748858ae459c41c9eed09a1e01e5f42015d80c8fe34740d173`
+     - `trivy` `v0.77.0` (`trivy_0.77.0_Linux-64bit.tar.gz`): `c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6`
+     - `gitleaks` `v8.30.1` (`gitleaks_8.30.1_linux_x64.tar.gz`): `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb`
+     - `checkov` `3.4.15` (`checkov-3.4.15-py3-none-any.whl`): `a317eefbf599a08d832dfce6bab33d38bcc229f1abdd3a818b6eccc3ffeb06f0`
 
 ---
 

@@ -41,7 +41,9 @@ func TestCIAndReleaseWorkflowsHardening(t *testing.T) {
 			name:    "ci_workflow",
 			relPath: filepath.Join(".github", "workflows", "ci.yml"),
 			expectedJobs: map[string]map[string]string{
-				"verify": {"contents": "read"},
+				"verify":                        {"contents": "read"},
+				"cross-os-determinism":          {"contents": "read"},
+				"verify-cross-os-decision-hash": {"contents": "read"},
 			},
 			requiredRunSnips: []string{
 				"gofmt -s -l .",

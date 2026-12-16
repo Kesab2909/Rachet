@@ -94,10 +94,19 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Run upstream scanners
+      - name: Run upstream scanners (pinned versions & SHA-256 checksums)
         if: needs.detect-changes.outputs.should_scan == 'true'
         id: scanners
         shell: bash
+        env:
+          ZIZMOR_VERSION: '1.5.2'
+          ZIZMOR_WHEEL_SHA256: '0c5f656106c430748858ae459c41c9eed09a1e01e5f42015d80c8fe34740d173'
+          TRIVY_VERSION: 'v0.77.0'
+          TRIVY_TARBALL_SHA256: 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6'
+          GITLEAKS_VERSION: 'v8.30.1'
+          GITLEAKS_TARBALL_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+          CHECKOV_VERSION: '3.4.15'
+          CHECKOV_WHEEL_SHA256: 'a317eefbf599a08d832dfce6bab33d38bcc229f1abdd3a818b6eccc3ffeb06f0'
         run: |
           set -euo pipefail
           inputs=""

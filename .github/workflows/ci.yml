@@ -68,5 +68,129 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          pipx install zizmor==1.5.2
+          ZIZMOR_WHEEL="zizmor-1.5.2-py3-none-manylinux_2_28_x86_64.whl"
+          ZIZMOR_URL="https://files.pythonhosted.org/packages/dc/27/7fbb2e2ad2d33de12b15014b762d39b1529b94bcbfebf55b735e67e00bd4/${ZIZMOR_WHEEL}"
+          ZIZMOR_SHA256="0c5f656106c430748858ae459c41c9eed09a1e01e5f42015d80c8fe34740d173"
+          tmp_zizmor="$(mktemp -d)"
+          curl -fsSL "$ZIZMOR_URL" -o "${tmp_zizmor}/${ZIZMOR_WHEEL}"
+          echo "${ZIZMOR_SHA256}  ${tmp_zizmor}/${ZIZMOR_WHEEL}" | sha256sum -c -
+          pipx install "${tmp_zizmor}/${ZIZMOR_WHEEL}"
+          rm -rf "$tmp_zizmor"
           zizmor .github/workflows/ action/
+
+  cross-os-determinism:
+    name: Cross-OS Determinism (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.24'
+          cache: false
+
+      - name: Build static Ratchet binary and run unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          ext=""
+          if [[ "${RUNNER_OS:-}" == "Windows" ]]; then
+            ext=".exe"
+          fi
+          mkdir -p bin
+          CGO_ENABLED=0 go build -trimpath -o "bin/ratchet${ext}" ./cmd/ratchet
+          CGO_ENABLED=0 go test ./...
+
+      - name: Run deterministic multi-scanner fixture check
+        shell: bash
+        env:
+          MATRIX_OS: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          ext=""
+          if [[ "${RUNNER_OS:-}" == "Windows" ]]; then
+            ext=".exe"
+          fi
+          "./bin/ratchet${ext}" check \
+            --local \
+            --target main \
+            --mode warn \
+            --scope full \
+            --input zizmor=lab/repos/brownfield-platform/artifacts/zizmor.sarif \
+            --input checkov=lab/repos/brownfield-platform/artifacts/checkov.sarif \
+            --input trivy=lab/repos/brownfield-platform/artifacts/trivy.sarif \
+            --input gitleaks=lab/repos/brownfield-platform/artifacts/gitleaks.sarif \
+            --receipt-out "receipt-${MATRIX_OS}.json"
+
+      - name: Upload OS receipt artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: receipt-${{ matrix.os }}
+          path: receipt-${{ matrix.os }}.json
+          retention-days: 7
+          if-no-files-found: error
+
+  verify-cross-os-decision-hash:
+    name: Verify Cross-OS decision_hash Equality
+    needs: cross-os-determinism
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Download all OS receipt artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: receipt-*
+          merge-multiple: true
+
+      - name: Assert identical decision_hash across Linux, macOS, and Windows
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, sys
+
+          oses = ["ubuntu-latest", "macos-latest", "windows-latest"]
+          hashes = {}
+          for os_name in oses:
+              path = f"receipt-{os_name}.json"
+              with open(path, "r", encoding="utf-8") as f:
+                  data = json.load(f)
+              h = data.get("decision_hash", "")
+              if not h:
+                  print(f"::error::Missing decision_hash in {path}", file=sys.stderr)
+                  sys.exit(1)
+              hashes[os_name] = h
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          lines = [
+              "### Cross-OS Determinism (`decision_hash`)",
+              "| Runner OS | `decision_hash` |",
+              "| --- | --- |",
+          ]
+          for os_name in oses:
+              lines.append(f"| `{os_name}` | `{hashes[os_name]}` |")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as sf:
+                  sf.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+
+          unique = set(hashes.values())
+          if len(unique) != 1:
+              print(f"::error::Cross-OS decision_hash mismatch: {hashes}", file=sys.stderr)
+              sys.exit(1)
+          print(f"Verified identical decision_hash across all 3 OSes: {next(iter(unique))}")
+          PY
