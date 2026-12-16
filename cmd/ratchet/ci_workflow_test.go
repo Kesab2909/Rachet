@@ -195,6 +195,17 @@ func TestRepositoryWorkflowsAndActionsSecurityInvariants(t *testing.T) {
 	if len(parsed.Findings) != 0 {
 		t.Fatalf("expected 0 R001/R004 findings across all workflows/actions, got %+v", parsed.Findings)
 	}
+
+	ciRaw, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatalf("read .github/workflows/ci.yml: %v", err)
+	}
+	ciText := string(ciRaw)
+	for _, want := range []string{"go mod tidy", "git diff --exit-code go.mod go.sum"} {
+		if !strings.Contains(ciText, want) {
+			t.Fatalf(".github/workflows/ci.yml must enforce tidy modules (%q missing)", want)
+		}
+	}
 }
 
 func TestStaticWorkflowSecurityLinterRejectsViolations(t *testing.T) {

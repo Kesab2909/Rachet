@@ -5,9 +5,9 @@ variable "aws_region" {
 }
 
 variable "aws_profile" {
-  description = "AWS CLI profile used to provision resources."
+  description = "Optional AWS CLI profile used to provision resources (empty uses environment-variable credentials)."
   type        = string
-  default     = "rachet"
+  default     = ""
 }
 
 variable "bucket_name" {

@@ -13,7 +13,7 @@
 2. **Pre-Merge CI Gate vs. Runtime Containment**: Ratchet blocks net-new static, IaC, and supply-chain regressions at PR time. It does **not** provide runtime kernel, filesystem, or process containment (such as CellBlock); `R004` checks static workflow configuration only.
 3. **Bounded Rename & Substitution Heuristics**: Automatic rename tracking uses `git diff --find-renames=90%` (`internal/gitctx/renames.go`), and Pass 2 residual pairing (`internal/match/pass2_3.go`) uses 1-to-1 source-line/column order within the same `PrimaryKey`. Major refactors below `90%` similarity or cross-file splits require an explicit `migration-map.json` (`ratchet rebase` / `ratchet migrate`).
 4. **`scope: changed` vs. `scope: full` Cross-File Ripple Trade-Off**: Evaluating only changed files (`scope: changed`) prevents noisy false-positive blocking on untouched files, but edits to shared modules or variables can introduce findings in untouched callers. Running `ratchet drift` / `ratchet check --scope full` reconciles default-branch drift asynchronously on `main`.
-5. **Technical Evidence, Not Compliance Certification**: `ratchet evidence` (`SOC2ControlAttestation` in `internal/evidence/collector.go`) generates deterministic, auditor-reviewable technical evidence bundles (`decision_hash`, `SHA256SUMS`); it does **not** constitute SOC 2 or regulatory compliance certification.
+5. **Technical Evidence, Not Compliance Certification**: `ratchet evidence` (`SOC2ControlAttestation` in `internal/evidence/collector.go`) generates deterministic, auditor-reviewable technical evidence bundles (`decision_hash`, `SHA256SUMS`) as a mapping for auditor review; it does **not** constitute SOC 2 or regulatory compliance certification, and control IDs (`CC6.1`, `CC7.1`, `CC7.2`, `CC8.1`) must be verified with a qualified auditor prior to client compliance use.
 
 ---
 
@@ -115,3 +115,10 @@ To enforce in GitHub Actions without path-filter hangs on `pull_request` and `me
 | **Open-Source Core (`Apache-2.0`, [LICENSE](LICENSE))** | Full single-binary CLI (`check`, `baseline`, `tighten`, `rebase`, `migrate`, `evidence`, `explain`, `doctor`), composite action (`action/action.yml`), reusable workflow (`.github/workflows/gate.yml`), caller template (`action/caller-template.yml`), and AWS OIDC/S3 integration (`deploy/aws-terraform/`). |
 | **Commercial Pilot / Fleet Onboarding** | Guided multi-repo rollout (`shadow` -> `warn` -> `enforce`), custom rule-pack authoring, `CODEOWNERS`/Rulesets hardening, and migration-map engineering for legacy repositories. |
 | **Managed Audit-Evidence Package** | Automated S3 evidence sink provisioning, monthly `decision_hash` / `SHA256SUMS` evidence packaging workflows, and technical control-mapping walkthroughs for external auditors. |
+
+---
+
+## Governance & Pinning Model
+
+- **Solo Ownership vs. Team Governance**: This repository is solo-maintained, so `enforce_admins: false` and a single CODEOWNER (`@Kesab2909` in `.github/CODEOWNERS`) are deliberate. For team or production deployments, enable `enforce_admins: true` and require multi-reviewer CODEOWNERS approval.
+- **Self-Gate Dogfooding vs. Client SHA Pinning**: `.github/workflows/ratchet-gate.yml` intentionally builds and runs `./bin/ratchet` from the PR's own code to dogfood Ratchet on itself. Client repositories consuming Ratchet **must** pin `Kesab2909/ratchet/.github/workflows/gate.yml@<commit-sha>` and `Kesab2909/ratchet/action@<commit-sha>` by full 40-character commit SHA.

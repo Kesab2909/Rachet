@@ -118,4 +118,5 @@ Ratchet integrates optional live AWS verification and immutable audit persistenc
   - For configured `verify_oidc_roles`, Ratchet calls `iam:GetRole` (`IAMClient.GetRole`) and inspects the live `AssumeRolePolicyDocument` (`R001-LIVE`) to detect mutable `sub` / wildcard conditions lacking immutable `token.actions.githubusercontent.com:repository_id` or `repository_owner_id` bindings.
 - **Deterministic S3 Decision Receipt Sink (`internal/cloud/aws/s3.go`)**:
   - When `evidence_bucket` (or `RATCHET_EVIDENCE_BUCKET`) is configured with valid AWS credentials, `UploadReceipt` persists the canonical decision receipt via `s3:PutObject` (`S3Client.PutObject`) to:
+  - Note on `ratchet evidence` (`internal/evidence/collector.go`): SOC 2 Trust Services Criteria output is a technical mapping for auditor review only; control IDs (`CC6.1`, `CC7.1`, `CC7.2`, `CC8.1`) must be verified with a qualified auditor prior to client compliance use.
     `s3://<bucket>/evidence/<repo>/<YYYY-MM>/<decision_hash>.json`

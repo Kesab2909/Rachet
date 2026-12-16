@@ -38,7 +38,7 @@ func evaluateR004(repoRoot string, cfg R004Config) ([]sarifResultItem, error) {
 	allowlist := make(map[string]struct{}, len(cfg.Containment))
 	for _, entry := range cfg.Containment {
 		norm := strings.ToLower(stripUsesRef(entry))
-		if norm != "" {
+		if norm != "" && !isNonContainmentSetupAction(norm) {
 			allowlist[norm] = struct{}{}
 		}
 	}
@@ -174,6 +174,21 @@ func jobHasContainmentStep(stepsNode *yaml.Node, allowlist map[string]struct{}) 
 		}
 	}
 	return false
+}
+
+func isNonContainmentSetupAction(norm string) bool {
+	switch norm {
+	case "actions/checkout",
+		"actions/setup-go",
+		"actions/setup-node",
+		"actions/setup-python",
+		"actions/cache",
+		"actions/upload-artifact",
+		"actions/download-artifact":
+		return true
+	default:
+		return false
+	}
 }
 
 func isAIAgentAction(usesTarget string) bool {
