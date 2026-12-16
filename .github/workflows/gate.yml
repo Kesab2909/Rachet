@@ -78,13 +78,6 @@ on:
         required: false
         type: string
         default: ''
-    secrets:
-      aws_access_key_id:
-        description: 'Optional AWS access key ID when not using OIDC role assumption.'
-        required: false
-      aws_secret_access_key:
-        description: 'Optional AWS secret access key when not using OIDC role assumption.'
-        required: false
     outputs:
       verdict:
         description: 'Ratchet gate verdict (pass|block).'
@@ -182,15 +175,6 @@ jobs:
         with:
           aws-region: ${{ inputs.aws_region }}
           role-to-assume: ${{ inputs.aws_role_arn }}
-          role-session-name: ratchet-gate-${{ github.run_id }}
-
-      - name: Configure AWS credentials (static keys)
-        if: inputs.aws_region != '' && inputs.aws_role_arn == '' && secrets.aws_access_key_id != '' && secrets.aws_secret_access_key != '' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
-        with:
-          aws-region: ${{ inputs.aws_region }}
-          aws-access-key-id: ${{ secrets.aws_access_key_id }}
-          aws-secret-access-key: ${{ secrets.aws_secret_access_key }}
           role-session-name: ratchet-gate-${{ github.run_id }}
 
       - name: Run upstream scanners

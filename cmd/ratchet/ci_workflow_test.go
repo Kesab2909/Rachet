@@ -175,6 +175,12 @@ func TestRepositoryWorkflowsAndActionsSecurityInvariants(t *testing.T) {
 			if violations := validateWorkflowOrActionYAML(filepath.ToSlash(relPath), raw, d.isWorkflow); len(violations) > 0 {
 				t.Errorf("security invariant violations in %s:\n  %s", relPath, strings.Join(violations, "\n  "))
 			}
+			rawLower := strings.ToLower(string(raw))
+			for _, forbidden := range []string{"aws_access_key_id", "aws_secret_access_key", "aws-access-key-id", "aws-secret-access-key"} {
+				if strings.Contains(rawLower, forbidden) {
+					t.Errorf("static AWS credential reference %q is forbidden in %s (OIDC-only)", forbidden, relPath)
+				}
+			}
 			writeTestFile(t, filepath.Join(tmpRepo, relPath), string(raw))
 		}
 	}

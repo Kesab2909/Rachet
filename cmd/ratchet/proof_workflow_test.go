@@ -64,6 +64,13 @@ func TestProofWorkflowContractAndSecurity(t *testing.T) {
 		t.Fatalf("proof.yml job count = %d, want 2", len(wf.Jobs))
 	}
 
+	rawLower := strings.ToLower(string(raw))
+	for _, forbidden := range []string{"aws_access_key_id", "aws_secret_access_key", "aws-access-key-id", "aws-secret-access-key", "secrets."} {
+		if strings.Contains(rawLower, forbidden) {
+			t.Fatalf("proof.yml must not reference static AWS credential or secret %q (main-only OIDC)", forbidden)
+		}
+	}
+
 	forbiddenRunExprs := []string{
 		"${{ inputs.",
 		"${{inputs.",

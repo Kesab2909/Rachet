@@ -72,31 +72,8 @@ jobs:
           set -euo pipefail
           (cd /tmp/ratchet-proof && sha256sum -c SHA256SUMS)
 
-      - name: Detect configured AWS authentication mode
-        id: aws-auth-mode
-        shell: bash
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-        run: |
-          set -euo pipefail
-          if [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]; then
-            echo "static_keys=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "static_keys=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Configure AWS credentials (static CI keys when configured)
-        if: vars.RATCHET_EVIDENCE_BUCKET != '' && vars.AWS_REGION != '' && steps.aws-auth-mode.outputs.static_keys == 'true'
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ vars.AWS_REGION }}
-          role-session-name: ratchet-proof-${{ github.run_id }}
-
-      - name: Configure AWS OIDC credentials (when configured without static keys)
-        if: vars.RATCHET_EVIDENCE_BUCKET != '' && vars.AWS_REGION != '' && vars.AWS_ROLE_ARN != '' && steps.aws-auth-mode.outputs.static_keys != 'true'
+      - name: Configure AWS OIDC credentials (when configured)
+        if: vars.RATCHET_EVIDENCE_BUCKET != '' && vars.AWS_REGION != '' && vars.AWS_ROLE_ARN != ''
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
         with:
           aws-region: ${{ vars.AWS_REGION }}
@@ -109,12 +86,11 @@ jobs:
           RATCHET_EVIDENCE_BUCKET: ${{ vars.RATCHET_EVIDENCE_BUCKET }}
           AWS_REGION: ${{ vars.AWS_REGION }}
           AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
-          HAS_AWS_STATIC_KEYS: ${{ steps.aws-auth-mode.outputs.static_keys }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [[ -z "$RATCHET_EVIDENCE_BUCKET" || -z "$AWS_REGION" || ( -z "$AWS_ROLE_ARN" && "$HAS_AWS_STATIC_KEYS" != "true" ) ]]; then
-            echo "Notice: AWS S3 evidence variables are not fully configured; skipping S3 proof evidence upload."
+          if [[ -z "$RATCHET_EVIDENCE_BUCKET" || -z "$AWS_REGION" || -z "$AWS_ROLE_ARN" ]]; then
+            echo "Notice: AWS OIDC/S3 evidence variables are not fully configured; skipping S3 proof evidence upload."
             exit 0
           fi
           aws s3 cp /tmp/ratchet-proof/ "s3://${RATCHET_EVIDENCE_BUCKET}/evidence/proof/${COMMIT_SHA}/" --recursive
