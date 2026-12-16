@@ -1,0 +1,177 @@
+name: Ratchet Hosted Benchmark
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  hosted-benchmark:
+    name: 10-Run Hosted Scanner + Ratchet Benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.24'
+          cache: false
+
+      - name: Install pinned upstream scanners
+        shell: bash
+        env:
+          ZIZMOR_WHEEL: 'zizmor-1.5.2-py3-none-manylinux_2_28_x86_64.whl'
+          ZIZMOR_URL: 'https://files.pythonhosted.org/packages/dc/27/7fbb2e2ad2d33de12b15014b762d39b1529b94bcbfebf55b735e67e00bd4/zizmor-1.5.2-py3-none-manylinux_2_28_x86_64.whl'
+          ZIZMOR_SHA256: '0c5f656106c430748858ae459c41c9eed09a1e01e5f42015d80c8fe34740d173'
+          TRIVY_TAR: 'trivy_0.77.0_Linux-64bit.tar.gz'
+          TRIVY_URL: 'https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz'
+          TRIVY_SHA256: 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6'
+          GITLEAKS_TAR: 'gitleaks_8.30.1_linux_x64.tar.gz'
+          GITLEAKS_URL: 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz'
+          GITLEAKS_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+          CHECKOV_VERSION: '3.4.15'
+        run: |
+          set -euo pipefail
+          tmp_tools="$(mktemp -d)"
+          trap 'rm -rf "$tmp_tools"' EXIT
+
+          curl -fsSL "$ZIZMOR_URL" -o "${tmp_tools}/${ZIZMOR_WHEEL}"
+          echo "${ZIZMOR_SHA256}  ${tmp_tools}/${ZIZMOR_WHEEL}" | sha256sum -c -
+          pipx install "${tmp_tools}/${ZIZMOR_WHEEL}"
+
+          curl -fsSL "$TRIVY_URL" -o "${tmp_tools}/${TRIVY_TAR}"
+          echo "${TRIVY_SHA256}  ${tmp_tools}/${TRIVY_TAR}" | sha256sum -c -
+          tar -xzf "${tmp_tools}/${TRIVY_TAR}" -C /usr/local/bin trivy
+
+          curl -fsSL "$GITLEAKS_URL" -o "${tmp_tools}/${GITLEAKS_TAR}"
+          echo "${GITLEAKS_SHA256}  ${tmp_tools}/${GITLEAKS_TAR}" | sha256sum -c -
+          tar -xzf "${tmp_tools}/${GITLEAKS_TAR}" -C /usr/local/bin gitleaks
+
+          pipx install "checkov==${CHECKOV_VERSION}"
+
+      - name: Build static Ratchet binary
+        run: make build
+
+      - name: Run 10-run hosted scanner + Ratchet benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, math, os, shutil, statistics, subprocess, tempfile, time
+
+          repo_root = os.getcwd()
+          bin_path = os.path.join(repo_root, "bin", "ratchet")
+          seed_dir = os.path.join(repo_root, "lab", "repos", "brownfield-platform")
+
+          def pct(vals, q):
+              s = sorted(vals)
+              idx = max(0, min(len(s) - 1, math.ceil((q / 100.0) * len(s)) - 1))
+              return round(s[idx], 3)
+
+          with tempfile.TemporaryDirectory() as work:
+              bare = os.path.join(work, "origin.git")
+              sandbox = os.path.join(work, "repo")
+              subprocess.run(["git", "init", "--bare", "-b", "main", bare], check=True, stdout=subprocess.DEVNULL)
+              shutil.copytree(seed_dir, sandbox)
+              subprocess.run(["git", "-C", sandbox, "init", "-b", "main"], check=True, stdout=subprocess.DEVNULL)
+              subprocess.run(["git", "-C", sandbox, "config", "user.name", "Ratchet Benchmark"], check=True)
+              subprocess.run(["git", "-C", sandbox, "config", "user.email", "bench@ratchet.local"], check=True)
+              subprocess.run(["git", "-C", sandbox, "remote", "add", "origin", bare], check=True)
+              subprocess.run(["git", "-C", sandbox, "add", "."], check=True)
+              subprocess.run(["git", "-C", sandbox, "commit", "-m", "seed"], check=True, stdout=subprocess.DEVNULL)
+              subprocess.run(["git", "-C", sandbox, "push", "-u", "origin", "main"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              subprocess.run(["git", "-C", sandbox, "checkout", "-b", "pr/bench"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              with open(os.path.join(sandbox, "README.md"), "a", encoding="utf-8") as f:
+                  f.write("# benchmark\n")
+              subprocess.run(["git", "-C", sandbox, "add", "README.md"], check=True)
+              subprocess.run(["git", "-C", sandbox, "commit", "-m", "bench"], check=True, stdout=subprocess.DEVNULL)
+
+              runs = []
+              for i in range(11):  # 1 warm-up + 10 measured runs
+                  t0 = time.perf_counter_ns()
+                  zizmor_out = os.path.join(work, "zizmor.sarif")
+                  trivy_out = os.path.join(work, "trivy.json")
+                  gitleaks_out = os.path.join(work, "gitleaks.json")
+                  checkov_out = os.path.join(work, "results_sarif.sarif")
+                  receipt_out = os.path.join(work, "receipt.json")
+
+                  with open(zizmor_out, "w", encoding="utf-8") as zf:
+                      subprocess.run(["zizmor", "--format", "sarif", os.path.join(sandbox, "workflows")], stdout=zf, stderr=subprocess.DEVNULL)
+                  subprocess.run(["trivy", "fs", "--format", "json", "--output", trivy_out, sandbox], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                  subprocess.run(["gitleaks", "detect", "--source", sandbox, "--report-format", "json", "--report-path", gitleaks_out, "--no-git", "--exit-code", "0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                  subprocess.run(["checkov", "-d", os.path.join(sandbox, "infra"), "--output", "sarif", "--output-file-path", work, "--quiet"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                  t1 = time.perf_counter_ns()
+
+                  cmd = [
+                      bin_path, "check", "--local", "--target", "main", "--mode", "warn", "--scope", "full",
+                      "--input", f"zizmor={zizmor_out}",
+                      "--input", f"trivy-json={trivy_out}",
+                      "--input", f"gitleaks-json={gitleaks_out}",
+                      "--input", f"checkov={checkov_out}",
+                      "--receipt-out", receipt_out,
+                  ]
+                  subprocess.run(cmd, cwd=sandbox, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                  t2 = time.perf_counter_ns()
+
+                  if i > 0:
+                      s_ms = round((t1 - t0) / 1e6, 3)
+                      r_ms = round((t2 - t1) / 1e6, 3)
+                      tot_ms = round((t2 - t0) / 1e6, 3)
+                      runs.append({
+                          "run": i,
+                          "scanners_ms": s_ms,
+                          "ratchet_ms": r_ms,
+                          "total_ms": tot_ms,
+                          "overhead_pct": round((r_ms / tot_ms) * 100.0, 2) if tot_ms > 0 else 0.0,
+                      })
+
+              s_vals = [r["scanners_ms"] for r in runs]
+              r_vals = [r["ratchet_ms"] for r in runs]
+              t_vals = [r["total_ms"] for r in runs]
+              out = {
+                  "runner": "ubuntu-latest",
+                  "measured_runs": len(runs),
+                  "scanners": ["zizmor@1.5.2", "trivy@v0.77.0", "gitleaks@v8.30.1", "checkov@3.4.15"],
+                  "summary": {
+                      "scanners_median_ms": round(statistics.median(s_vals), 3),
+                      "scanners_p95_ms": pct(s_vals, 95),
+                      "ratchet_median_ms": round(statistics.median(r_vals), 3),
+                      "ratchet_p95_ms": pct(r_vals, 95),
+                      "total_median_ms": round(statistics.median(t_vals), 3),
+                      "total_p95_ms": pct(t_vals, 95),
+                      "ratchet_median_overhead_pct": round((statistics.median(r_vals) / statistics.median(t_vals)) * 100.0, 2),
+                  },
+                  "runs": runs,
+              }
+              with open("benchmark-hosted.json", "w", encoding="utf-8") as bf:
+                  json.dump(out, bf, indent=2)
+              print(json.dumps(out["summary"], indent=2))
+              summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+              if summary_path:
+                  with open(summary_path, "a", encoding="utf-8") as sf:
+                      sf.write("### 10-Run Hosted Benchmark (`ubuntu-latest`)\n")
+                      sf.write(f"- Scanners median / p95: `{out['summary']['scanners_median_ms']} ms` / `{out['summary']['scanners_p95_ms']} ms`\n")
+                      sf.write(f"- Ratchet median / p95: `{out['summary']['ratchet_median_ms']} ms` / `{out['summary']['ratchet_p95_ms']} ms`\n")
+                      sf.write(f"- Total median / p95: `{out['summary']['total_median_ms']} ms` / `{out['summary']['total_p95_ms']} ms`\n")
+                      sf.write(f"- Ratchet median overhead: `{out['summary']['ratchet_median_overhead_pct']}%`\n")
+          PY
+
+      - name: Upload hosted benchmark artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: benchmark-hosted
+          path: benchmark-hosted.json
+          retention-days: 14
+          if-no-files-found: error
