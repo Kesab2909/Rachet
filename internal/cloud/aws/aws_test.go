@@ -54,16 +54,16 @@ func TestVerifyOIDCTrustsValidPolicy(t *testing.T) {
   "Version": "2012-10-17",
   "Statement": [{
     "Effect": "Allow",
-    "Principal": { "Federated": "arn:aws:iam::525019605515:oidc-provider/token.actions.githubusercontent.com" },
+    "Principal": { "Federated": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com" },
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {
       "StringEquals": { "token.actions.githubusercontent.com:aud": "sts.amazonaws.com" },
-      "StringLike": { "token.actions.githubusercontent.com:sub": "repo:Kesab2909/Rachet:*" }
+      "StringLike": { "token.actions.githubusercontent.com:sub": "repo:Kesab2909/ratchet:*" }
     }
   }]
 }`
 	res, err := VerifyOIDCTrusts(context.Background(), &mockIAMClient{policyDoc: validDoc}, Options{
-		VerifyOIDCRoles: []string{"arn:aws:iam::525019605515:role/ratchet-ci-verifier"},
+		VerifyOIDCRoles: []string{"arn:aws:iam::123456789012:role/ratchet-ci-verifier"},
 	})
 	if err != nil {
 		t.Fatalf("VerifyOIDCTrusts() unexpected error: %v", err)
@@ -78,7 +78,7 @@ func TestVerifyOIDCTrustsRejectsWildcardSubAndMissingAud(t *testing.T) {
   "Version": "2012-10-17",
   "Statement": [{
     "Effect": "Allow",
-    "Principal": { "Federated": "arn:aws:iam::525019605515:oidc-provider/token.actions.githubusercontent.com" },
+    "Principal": { "Federated": "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com" },
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {
       "StringLike": { "token.actions.githubusercontent.com:sub": "*" }
@@ -86,7 +86,7 @@ func TestVerifyOIDCTrustsRejectsWildcardSubAndMissingAud(t *testing.T) {
   }]
 }`
 	res, err := VerifyOIDCTrusts(context.Background(), &mockIAMClient{policyDoc: badDoc}, Options{
-		VerifyOIDCRoles: []string{"arn:aws:iam::525019605515:role/ratchet-ci-verifier"},
+		VerifyOIDCRoles: []string{"arn:aws:iam::123456789012:role/ratchet-ci-verifier"},
 	})
 	if err != nil {
 		t.Fatalf("VerifyOIDCTrusts() unexpected error: %v", err)
@@ -106,8 +106,8 @@ func TestUploadReceipt(t *testing.T) {
 	uri, err := UploadReceipt(
 		context.Background(),
 		mock,
-		"ratchet-evidence-525019605515-ap-southeast-2",
-		"Kesab2909/Rachet",
+		"ratchet-evidence-123456789012-ap-southeast-2",
+		"Kesab2909/ratchet",
 		"2026-12",
 		"abc123",
 		[]byte(`{"verdict":"pass"}`),
@@ -115,7 +115,7 @@ func TestUploadReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UploadReceipt() unexpected error: %v", err)
 	}
-	wantURI := "s3://ratchet-evidence-525019605515-ap-southeast-2/evidence/Kesab2909/Rachet/2026-12/abc123.json"
+	wantURI := "s3://ratchet-evidence-123456789012-ap-southeast-2/evidence/Kesab2909/ratchet/2026-12/abc123.json"
 	if uri != wantURI {
 		t.Fatalf("uri = %q, want %q", uri, wantURI)
 	}

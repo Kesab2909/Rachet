@@ -1,10 +1,6 @@
 resource "aws_iam_openid_connect_provider" "github" {
-  url             = "https://token.actions.githubusercontent.com"
-  client_id_list  = ["sts.amazonaws.com"]
-  thumbprint_list = [
-    "6938fd4d98bab03faadb97b34396831e3780aea1",
-    "1c58a3a8518e8759bf075b76b750d4f2df264fcd",
-  ]
+  url            = "https://token.actions.githubusercontent.com"
+  client_id_list = ["sts.amazonaws.com"]
 }
 
 resource "aws_s3_bucket" "evidence" {
@@ -82,13 +78,17 @@ resource "aws_iam_role" "ratchet_ci_verifier" {
 
 data "aws_iam_policy_document" "ratchet_ci_verifier_permissions" {
   statement {
-    sid    = "ReadOnlyOIDCTrustInspection"
-    effect = "Allow"
-    actions = [
-      "iam:GetRole",
-      "iam:GetOpenIDConnectProvider",
-    ]
-    resources = ["*"]
+    sid       = "ReadOnlyRoleTrustInspection"
+    effect    = "Allow"
+    actions   = ["iam:GetRole"]
+    resources = [aws_iam_role.ratchet_ci_verifier.arn]
+  }
+
+  statement {
+    sid       = "ReadOnlyOIDCProviderInspection"
+    effect    = "Allow"
+    actions   = ["iam:GetOpenIDConnectProvider"]
+    resources = [aws_iam_openid_connect_provider.github.arn]
   }
 
   statement {
@@ -97,7 +97,6 @@ data "aws_iam_policy_document" "ratchet_ci_verifier_permissions" {
     actions = [
       "s3:PutObject",
       "s3:GetObject",
-      "s3:HeadObject",
     ]
     resources = ["${aws_s3_bucket.evidence.arn}/evidence/*"]
   }

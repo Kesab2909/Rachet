@@ -1,12 +1,12 @@
 # Ratchet Auditable Verification Ledger
 
-This ledger records reproducible local and CI verification receipts for **Kesab2909/Rachet** on `main`. Every metric, exit code, `decision_hash`, and GitHub Actions run ID below was directly observed from executed commands.
+This ledger records reproducible local and CI verification receipts for **Kesab2909/ratchet** on `main`. Every metric, exit code, `decision_hash`, and GitHub Actions run ID below was directly observed from executed commands.
 
 ---
 
 ## 1. Verification Metadata & Environment
 
-- **Repository**: `Kesab2909/Rachet`
+- **Repository**: `Kesab2909/ratchet`
 - **Verified `main` Commit SHA**: `3c548b04ec8fea2d58799faef7282a3dadcad616`
 - **Environment**: Linux (`linux/amd64` WSL2), Go `go1.24.0`
 - **Binary Version (`./bin/ratchet version --json`)**:
@@ -94,15 +94,15 @@ Executed via `bash ./proof/benchmark.sh --out /tmp/ratchet-bench.json` (`N=10` m
 
 | Workflow | Run ID | Branch / Event | Conclusion | Run URL |
 | --- | --- | --- | --- | --- |
-| **Ratchet CI** (`.github/workflows/ci.yml`) | `49715266364` | `main` (`push`) | `success` | https://github.com/Kesab2909/Rachet/actions/runs/49715266364 |
-| **Ratchet Self-Gate** (`.github/workflows/ratchet-gate.yml`) | `49714896197` | `feat/phase-49-proof-workflow-and-publisher` (`pull_request`) | `success` | https://github.com/Kesab2909/Rachet/actions/runs/49714896197 |
-| **Ratchet Proof & Benchmark** (`.github/workflows/proof.yml`) | `49714896312` | `feat/phase-49-proof-workflow-and-publisher` (`pull_request`) | `success` | https://github.com/Kesab2909/Rachet/actions/runs/49714896312 |
-| **Ratchet Release** (`.github/workflows/release.yml`) | `49720944011` | `v1.0.0` (`tag` / `ae33e5f`) | `success` | https://github.com/Kesab2909/Rachet/actions/runs/49720944011 |
+| **Ratchet CI** (`.github/workflows/ci.yml`) | `49715266364` | `main` (`push`) | `success` | https://github.com/Kesab2909/ratchet/actions/runs/49715266364 |
+| **Ratchet Self-Gate** (`.github/workflows/ratchet-gate.yml`) | `49714896197` | `feat/phase-49-proof-workflow-and-publisher` (`pull_request`) | `success` | https://github.com/Kesab2909/ratchet/actions/runs/49714896197 |
+| **Ratchet Proof & Benchmark** (`.github/workflows/proof.yml`) | `49714896312` | `feat/phase-49-proof-workflow-and-publisher` (`pull_request`) | `success` | https://github.com/Kesab2909/ratchet/actions/runs/49714896312 |
+| **Ratchet Release** (`.github/workflows/release.yml`) | `49720944011` | `v1.0.0` (`tag` / `ae33e5f`) | `success` | https://github.com/Kesab2909/ratchet/actions/runs/49720944011 |
 
 ### Live `v1.0.0` Supply-Chain Release Receipt
 - **Release Tag**: `v1.0.0` (commit `ae33e5f61407bd99169b0bd4f289cb7538fa97c0`)
-- **Release URL**: https://github.com/Kesab2909/Rachet/releases/tag/v1.0.0
-- **Workflow Run**: https://github.com/Kesab2909/Rachet/actions/runs/49720944011 (`build-and-verify` + `publish-release` with SLSA build provenance attestation)
+- **Release URL**: https://github.com/Kesab2909/ratchet/releases/tag/v1.0.0
+- **Workflow Run**: https://github.com/Kesab2909/ratchet/actions/runs/49720944011 (`build-and-verify` + `publish-release` with SLSA build provenance attestation)
 - **Verified `SHA256SUMS` Asset**:
 ```text
 9bb845e4b5f30bccd9ba838311ba3fce2d19e5cd494af314fce673fd87acf0b7  ratchet_1.0.0_darwin_amd64.tar.gz

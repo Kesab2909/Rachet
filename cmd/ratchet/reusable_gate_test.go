@@ -112,12 +112,14 @@ func TestReusableGateWorkflowContractAndSecurity(t *testing.T) {
 	}
 
 	for _, sec := range []string{"aws_access_key_id", "aws_secret_access_key"} {
-		s, ok := wf.On.WorkflowCall.Secrets[sec]
-		if !ok {
-			t.Fatalf("missing workflow_call secret %q", sec)
+		if _, ok := wf.On.WorkflowCall.Secrets[sec]; ok {
+			t.Fatalf("gate.yml must not declare static AWS credential secret %q (OIDC-only)", sec)
 		}
-		if s.Required {
-			t.Fatalf("secret %q must be optional (required: false)", sec)
+	}
+	rawLower := strings.ToLower(string(raw))
+	for _, forbidden := range []string{"aws_access_key_id", "aws_secret_access_key", "aws-access-key-id", "aws-secret-access-key"} {
+		if strings.Contains(rawLower, forbidden) {
+			t.Fatalf("gate.yml must not reference static AWS credential %q (OIDC-only)", forbidden)
 		}
 	}
 

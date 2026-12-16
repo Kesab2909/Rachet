@@ -56,7 +56,7 @@ func TestVerifiedLedgerCompletenessAndIntegrity(t *testing.T) {
 		{"static_zizmor", "zizmor"},
 		{"static_sha256sums", "SHA256SUMS"},
 		{"static_doctor", "ratchet doctor"},
-		{"ci_run_url", "https://github.com/Kesab2909/Rachet/actions/runs/"},
+		{"ci_run_url", "https://github.com/Kesab2909/ratchet/actions/runs/"},
 		{"cloud_disclosure", "RATCHET_EVIDENCE_BUCKET"},
 	}
 
