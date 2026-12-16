@@ -20,12 +20,37 @@ export GIT_COMMITTER_NAME="Ratchet Proof"
 export GIT_COMMITTER_EMAIL="proof@ratchet.local"
 
 START_EPOCH="$(date +%s)"
+STAGE_START_EPOCH="$START_EPOCH"
 PASS_COUNT=0
+TOTAL_STAGES=25
+SUMMARY_ROWS=()
+
+extract_decision_hash() {
+  local receipt="$1"
+  if [[ -f "$receipt" ]]; then
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("decision_hash",""))' "$receipt" 2>/dev/null || true
+  fi
+}
 
 pass_stage() {
   local id="$1"
   local desc="$2"
+  local exit_code="${3:-0}"
+  local receipt="${4:-}"
+  local now_epoch
+  now_epoch="$(date +%s)"
+  local dt=$((now_epoch - STAGE_START_EPOCH))
+  STAGE_START_EPOCH="$now_epoch"
+  local dhash="-"
+  if [[ -n "$receipt" ]]; then
+    local extracted
+    extracted="$(extract_decision_hash "$receipt")"
+    if [[ -n "$extracted" ]]; then
+      dhash="${extracted:0:12}"
+    fi
+  fi
   PASS_COUNT=$((PASS_COUNT + 1))
+  SUMMARY_ROWS+=("$(printf '%-6s | exit=%-2s | hash=%-12s | %2ss | %s' "$id" "$exit_code" "$dhash" "$dt" "$desc")")
   printf '[PASS] %-4s %s\n' "$id" "$desc"
 }
 
@@ -54,7 +79,7 @@ assert_json() {
 import json, sys
 with open(sys.argv[1], 'r', encoding='utf-8') as f:
     d = json.load(f)
-if not eval(sys.argv[2], {"__builtins__": {}}, {"d": d, "len": len}):
+if not eval(sys.argv[2], {"__builtins__": {}}, {"d": d, "len": len, "all": all}):
     sys.exit(1)
 PY
   then
@@ -550,10 +575,137 @@ assert_eq S18 "$H1" "$H2" "decision_hash determinism across runs"
 MONTH_UTC="$(date -u +%Y-%m)"
 (cd "$R02" && run_expect_code 0 S18 "$BIN" evidence --month "$MONTH_UTC" --target main --out "${WORK_DIR}/s18-ev" >/dev/null)
 (cd "${WORK_DIR}/s18-ev" && sha256sum -c SHA256SUMS >/dev/null)
-pass_stage S18 "Deterministic decision_hash (${H1:0:12}) & verified monthly evidence SHA256SUMS"
+pass_stage S18 "Deterministic decision_hash (${H1:0:12}) & verified monthly evidence SHA256SUMS" 0 "${WORK_DIR}/s18-r1.json"
+
+# ============================================================================
+# Lab S1-S7 — Deterministic Lab Fixture Proof Stages (lab/repos & lab/fixtures)
+# ============================================================================
+LAB_SEED="${REPO_ROOT}/lab/repos/brownfield-platform"
+LAB_FIXTURES="${REPO_ROOT}/lab/fixtures"
+
+init_lab_repo_from_seed() {
+  local name="$1"
+  local with_baseline="${2:-true}"
+  local bare="${WORK_DIR}/${name}-origin.git"
+  local repo="${WORK_DIR}/${name}"
+  git init --bare -b main "$bare" >/dev/null 2>&1
+  mkdir -p "$repo"
+  cp -a "${LAB_SEED}/." "$repo/"
+  if [[ "$with_baseline" != "true" ]]; then
+    rm -rf "${repo}/.github/ratchet"
+  fi
+  git -C "$repo" init -b main >/dev/null 2>&1
+  git -C "$repo" config user.name "Ratchet Proof"
+  git -C "$repo" config user.email "proof@ratchet.local"
+  git -C "$repo" remote add origin "$bare"
+  git -C "$repo" add .
+  git -C "$repo" commit -m "seed brownfield-platform" >/dev/null
+  git -C "$repo" push -u origin main >/dev/null 2>&1
+  echo "$repo"
+}
+
+# L01 — Lab S1: First-Time Bootstrap & Onboarding
+L01="$(init_lab_repo_from_seed lab-s1 false)"
+git -C "$L01" checkout -b pr/l01 >/dev/null 2>&1
+echo "# onboarding" >>"${L01}/README.md"
+git -C "$L01" add . && git -C "$L01" commit -m "pr change" >/dev/null
+(cd "$L01" && run_expect_code 0 L01 "$BIN" check --local --target main --input "zizmor=artifacts/zizmor.sarif" --input "checkov=artifacts/checkov.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l01-boot.json" >/dev/null)
+assert_json L01 "${WORK_DIR}/l01-boot.json" 'd["bootstrap_mode"] is True and d["exit_code"] == 0 and d["verdict"] == "pass"'
+(cd "$L01" && run_expect_code 0 L01 "$BIN" baseline init --input "zizmor=artifacts/zizmor.sarif" --input "checkov=artifacts/checkov.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --out .github/ratchet/baseline.json --force >/dev/null)
+assert_json L01 "${L01}/.github/ratchet/baseline.json" 'd["schema_version"] == "2" and len(d["integrity_hash"]) == 64 and d["entry_count"] == 9 and all(not e["anchor"].startswith("ordinal:") for e in d["entries"])'
+pass_stage L01 "Lab S1: First-time bootstrap & baseline init with zero ordinal fallbacks" 0 "${WORK_DIR}/l01-boot.json"
+
+# L02 — Lab S2: Net-New Finding Blocking
+L02="$(init_lab_repo_from_seed lab-s2 true)"
+cp "${LAB_FIXTURES}/policies/enforce.yml" "${L02}/.ratchet.yml"
+git -C "$L02" add .ratchet.yml && git -C "$L02" commit -m "enforce policy" >/dev/null
+git -C "$L02" push origin main >/dev/null 2>&1
+git -C "$L02" checkout -b pr/l02 >/dev/null 2>&1
+cat >>"${L02}/infra/main.tf" <<'HCL'
+
+resource "aws_s3_bucket" "new_unencrypted" {
+  bucket = "brownfield-new-unencrypted"
+  acl    = "public-read"
+}
+HCL
+git -C "$L02" add . && git -C "$L02" commit -m "add unencrypted bucket" >/dev/null
+(cd "$L02" && run_expect_code 1 L02 "$BIN" check --local --target main --input "checkov=${LAB_FIXTURES}/sarif/net-new-regression.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l02-receipt.json" >/dev/null)
+assert_json L02 "${WORK_DIR}/l02-receipt.json" 'd["verdict"] == "block" and d["exit_code"] == 1 and d["counts"]["new"] > 0 and d["counts"]["blocking"] > 0'
+pass_stage L02 "Lab S2: Net-new finding blocked (exit 1) while legacy debt remains non-blocking" 1 "${WORK_DIR}/l02-receipt.json"
+
+# L03 — Lab S3: Line-Shift & File-Rename (>= 90%) Invariance
+L03="$(init_lab_repo_from_seed lab-s3 true)"
+git -C "$L03" checkout -b pr/l03 >/dev/null 2>&1
+git -C "$L03" mv infra/main.tf infra/storage.tf
+git -C "$L03" add . && git -C "$L03" commit -m "rename infra/main.tf to infra/storage.tf" >/dev/null
+(cd "$L03" && run_expect_code 0 L03 "$BIN" check --local --target main --input "checkov=${LAB_FIXTURES}/sarif/renamed-file.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l03-receipt.json" >/dev/null)
+assert_json L03 "${WORK_DIR}/l03-receipt.json" 'd["verdict"] == "pass" and d["exit_code"] == 0 and d["counts"]["new"] == 0 and d["counts"]["legacy"] >= 1'
+pass_stage L03 "Lab S3: Line-shift & >= 90% file rename invariance passes (exit 0)" 0 "${WORK_DIR}/l03-receipt.json"
+
+# L04 — Lab S4: Target-Branch Migration Map (ratchet rebase --map)
+L04="$(init_lab_repo_from_seed lab-s4 true)"
+(cd "$L04" && run_expect_code 0 L04 "$BIN" rebase --map "checkov|CKV_AWS_20|infra/main.tf|aws_s3_bucket.legacy_artifacts=checkov|CKV_AWS_20|infra/storage_v2.tf|aws_s3_bucket.artifacts_v2" --out-baseline ".github/ratchet/baseline.json" --reason "Refactored storage module below 90% git rename threshold" >/dev/null)
+git -C "$L04" add .github/ratchet/migration-map.json .github/ratchet/baseline.json && git -C "$L04" commit -m "merge migration map and rebased baseline" >/dev/null
+git -C "$L04" push origin main >/dev/null 2>&1
+git -C "$L04" checkout -b pr/l04 >/dev/null 2>&1
+git -C "$L04" rm -q infra/main.tf
+mkdir -p "${L04}/infra"
+cat >"${L04}/infra/storage_v2.tf" <<'HCL'
+resource "aws_s3_bucket" "artifacts_v2" {
+  bucket = "brownfield-artifacts-v2"
+  acl    = "public-read"
+}
+HCL
+git -C "$L04" add . && git -C "$L04" commit -m "refactor storage below 90% rename threshold" >/dev/null
+(cd "$L04" && run_expect_code 0 L04 "$BIN" check --local --target main --input "checkov=${LAB_FIXTURES}/sarif/refactor-post-split.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l04-receipt.json" >/dev/null)
+assert_json L04 "${WORK_DIR}/l04-receipt.json" 'd["verdict"] == "pass" and d["exit_code"] == 0 and d["counts"]["new"] == 0'
+pass_stage L04 "Lab S4: Target-branch migration-map preserves count conservation (exit 0)" 0 "${WORK_DIR}/l04-receipt.json"
+
+# L05 — Lab S5: Anti-Tamper & Anti-Deletion Guard
+L05="$(init_lab_repo_from_seed lab-s5 true)"
+git -C "$L05" checkout -b pr/l05-tamper >/dev/null 2>&1
+cp "${LAB_FIXTURES}/patches/s05-baseline-tamper.json" "${L05}/.github/ratchet/baseline.json"
+git -C "$L05" add . && git -C "$L05" commit -m "tamper baseline" >/dev/null
+(cd "$L05" && run_expect_code 2 L05 "$BIN" check --local --target main --input "checkov=artifacts/checkov.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" >/dev/null 2>&1)
+git -C "$L05" checkout -b pr/l05-delete main >/dev/null 2>&1
+git -C "$L05" rm -q .github/ratchet/baseline.json
+git -C "$L05" commit -m "delete baseline" >/dev/null
+(cd "$L05" && RATCHET_INITIALIZED=true run_expect_code 2 L05 "$BIN" check --local --target main --input "checkov=artifacts/checkov.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" >/dev/null 2>&1)
+pass_stage L05 "Lab S5: Anti-tamper & anti-deletion guards fail closed (exit 2)" 2
+
+# L06 — Lab S6: Post-Merge Policy Ladder & Active Waivers
+L06="$(init_lab_repo_from_seed lab-s6 false)"
+(cd "$L06" && run_expect_code 0 L06 "$BIN" baseline init --input "checkov=${LAB_FIXTURES}/sarif/tighten-reduced.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --out .github/ratchet/baseline.json --force >/dev/null)
+cp "${LAB_FIXTURES}/policies/ladder.yml" "${L06}/.ratchet.yml"
+cp "${LAB_FIXTURES}/policies/waivers-active.yml" "${L06}/.github/ratchet/waivers.yml"
+git -C "$L06" add .ratchet.yml .github/ratchet/baseline.json .github/ratchet/waivers.yml && git -C "$L06" commit -m "ladder and active waiver" >/dev/null
+git -C "$L06" push origin main >/dev/null 2>&1
+git -C "$L06" checkout -b pr/l06 >/dev/null 2>&1
+echo "# ladder test" >>"${L06}/README.md"
+git -C "$L06" add . && git -C "$L06" commit -m "pr change" >/dev/null
+(cd "$L06" && run_expect_code 0 L06 "$BIN" check --local --target main --input "checkov=artifacts/checkov.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l06-receipt.json" >/dev/null)
+assert_json L06 "${WORK_DIR}/l06-receipt.json" 'd["verdict"] == "pass" and d["exit_code"] == 0 and d["counts"]["waived"] == 1'
+pass_stage L06 "Lab S6: Policy ladder & active waiver evaluation passes (exit 0)" 0 "${WORK_DIR}/l06-receipt.json"
+
+# L07 — Lab S7: Deterministic Debt Burn-Down (ratchet tighten)
+L07="$(init_lab_repo_from_seed lab-s7 true)"
+cp "${LAB_FIXTURES}/policies/scope-full.yml" "${L07}/.ratchet.yml"
+git -C "$L07" add .ratchet.yml && git -C "$L07" commit -m "scope full for tighten" >/dev/null
+git -C "$L07" push origin main >/dev/null 2>&1
+ORIG_HASH="$(python3 -c "import json; print(json.load(open('${L07}/.github/ratchet/baseline.json'))['integrity_hash'])")"
+(cd "$L07" && run_expect_code 0 L07 "$BIN" check --local --target main --scope full --input "checkov=${LAB_FIXTURES}/sarif/tighten-reduced.sarif" --input "zizmor=artifacts/zizmor.sarif" --input "trivy=artifacts/trivy.sarif" --input "gitleaks=artifacts/gitleaks.sarif" --receipt-out "${WORK_DIR}/l07-receipt.json" >/dev/null)
+assert_json L07 "${WORK_DIR}/l07-receipt.json" 'd["exit_code"] == 0 and d["counts"]["fixed"] == 1'
+(cd "$L07" && run_expect_code 0 L07 "$BIN" tighten --input "checkov=${LAB_FIXTURES}/sarif/tighten-reduced.sarif" --json >"${WORK_DIR}/l07-tighten.json")
+assert_json L07 "${L07}/.github/ratchet/baseline.json" "d['entry_count'] == 8 and d['integrity_hash'] != '${ORIG_HASH}'"
+pass_stage L07 "Lab S7: Deterministic debt burn-down & ratchet tighten updates baseline (exit 0)" 0 "${WORK_DIR}/l07-receipt.json"
 
 END_EPOCH="$(date +%s)"
 ELAPSED=$((END_EPOCH - START_EPOCH))
+echo "----------------------------------------------------------------------------"
+echo "Stage Summary (ID | Exit | DecisionHash | Duration | Description):"
+for row in "${SUMMARY_ROWS[@]}"; do
+  echo "  ${row}"
+done
 echo "============================================================================"
-echo "ALL ${PASS_COUNT}/18 PROOF STAGES PASSED IN ${ELAPSED}s"
+echo "ALL ${PASS_COUNT}/${TOTAL_STAGES} PROOF STAGES PASSED IN ${ELAPSED}s"
 echo "============================================================================"
