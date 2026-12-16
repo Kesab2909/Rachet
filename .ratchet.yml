@@ -31,9 +31,7 @@ rules:
     enabled: true
   R004:
     enabled: true
-    containment:
-      - "actions/checkout"
-      - "actions/setup-go"
+    containment: []
 
 aws:
   region: "ap-southeast-2"

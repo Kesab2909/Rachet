@@ -572,6 +572,7 @@ func renderEvidenceMarkdown(report EvidenceReport) string {
 	fmt.Fprintf(&b, "> **Scope Attestation:** %s\n\n", emit.SanitizeMarkdownText(report.ScopeAttestation))
 
 	b.WriteString("## SOC 2 Trust Services Criteria Mapping\n\n")
+	b.WriteString("> _Note: Technical mapping for auditor review only; control IDs (`CC6.1`, `CC7.1`, `CC7.2`, `CC8.1`) must be verified with a qualified auditor prior to client compliance use._\n\n")
 	b.WriteString("| Control | Title | Status | Evidence Summary |\n")
 	b.WriteString("| --- | --- | --- | --- |\n")
 	for _, c := range report.SOC2Controls {

@@ -60,6 +60,10 @@ Configure a Repository Ruleset (or Classic Branch Protection) targeting `main`:
    - Because `action/caller-template.yml` uses path-filter-free triggers with deterministic early-exit on non-relevant diffs, `pull_request` and `merge_group` checks never hang.
 3. **Block destructive branch mutations**:
    - Enable **Restrict deletions** and **Block force pushes** on `main`.
+4. **Solo Ownership vs. Team Settings**:
+   - This repository intentionally uses `enforce_admins: false` and a single CODEOWNER (`@Kesab2909`) for solo maintenance. Team and enterprise repositories should set `enforce_admins: true` and require multi-reviewer CODEOWNERS approval.
+5. **Self-Gate Dogfooding vs. Client SHA Pinning**:
+   - `.github/workflows/ratchet-gate.yml` intentionally executes `./bin/ratchet` built from the PR's own commit for self-dogfooding. Client repositories must pin `Kesab2909/ratchet/.github/workflows/gate.yml@<commit-sha>` and `Kesab2909/ratchet/action@<commit-sha>` by full 40-character commit SHA.
 
 ---
 
@@ -126,3 +130,4 @@ Ratchet's `internal/cloud/aws/` package inspects live IAM OIDC trust policies (`
   - `3` (`scanner_error`): Missing/malformed/failed scanner output in `enforce` mode.
   - `4` (`config_error`): Invalid `.ratchet.yml`, CLI flags, or pre-push hook stdin.
   - `5` (`internal_error`): Unexpected internal error.
+- **SOC 2 Evidence Note**: `ratchet evidence` provides a technical mapping for auditor review only; control IDs (`CC6.1`, `CC7.1`, `CC7.2`, `CC8.1`) must be verified with a qualified auditor prior to client compliance use.

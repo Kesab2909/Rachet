@@ -276,6 +276,23 @@ jobs:
 			containment: []string{"Kesab2909/cellblock-action"},
 			wantCount:   1,
 		},
+		{
+			name: "setup actions (checkout/setup-go) never satisfy R004 containment",
+			workflow: `
+on: pull_request
+permissions:
+  pull-requests: write
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+      - uses: anthropics/claude-code-action@v1
+`,
+			containment: []string{"actions/checkout", "actions/setup-go"},
+			wantCount:   1,
+		},
 	}
 
 	for _, tc := range tests {
