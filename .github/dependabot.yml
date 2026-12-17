@@ -13,6 +13,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # Note: Dependabot bumps pinned action SHAs, but any hard-coded upstream
+    # scanner SHA-256 checksums (zizmor, trivy, gitleaks, checkov) must be
+    # updated manually when scanner versions change.
     groups:
       actions-dependencies:
         patterns:

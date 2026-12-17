@@ -147,17 +147,17 @@ Executed `zizmor@1.5.2`, `trivy@v0.77.0`, `gitleaks@v8.30.1`, and `checkov@3.4.1
 | **Ratchet Check** (`./bin/ratchet check`) | `40.779` | `124.737` | `1.07%` |
 | **Total End-to-End Gate** | `3801.046` | `4025.634` | `100.00%` |
 
-### `ratchet-lab` Verification & Real Public Repository Baseline Receipt
-- **`lab/` Verification Scenarios** (`proof/run_proof.sh`, `37/37` passed in `22s`):
-  - `L10` (Fork & Dependabot PRs skip comment mutation on read-only tokens, zero cloud credentials): `exit=0`, `decision_hash=d2d39ee7cb29`.
-  - `L16` (`merge_group` base SHA evaluation: clean=0, regression=1): `exit=1`, `decision_hash=daa034afb5ba`.
-  - `L18` (Direct-push default-branch drift detected under `scope: full`): `exit=1`, `decision_hash=97ccc52c477c`.
-- **Read-Only Public Repository Baseline Scan #1** (**spf13/cobra**, commit `27be41434d8149d6d08273b751ec070ad9bf6479`, non-shallow read-only clone, zero external PRs/modifications):
-  - Command: `ratchet check --local --target main --mode shadow --scope full`
-  - Observed receipt: `verdict=pass`, `exit_code=0`, `bootstrap_mode=true`, `decision_hash=8ee076f30b85e73fc82933619881f3b3a2d4e4c72c1668508d99f8b35c71ecd6`.
-- **Read-Only Public Repository Baseline Scan #2** (**BurntSushi/toml**, branch `master`, commit `d733fc535e4a9f3c454e421a87b90ade5d49bf31`, non-shallow read-only clone, zero external PRs/modifications):
-  - Command: `ratchet check --local --target master --mode shadow --scope full`
-  - Observed receipt: `verdict=pass`, `exit_code=0`, `bootstrap_mode=true`, `decision_hash=dc03dbcd6622c22658953921d81e427804381c955fa92c3f9aa30e0cc530241f`.
+### `ratchet-lab` Modeled Scenarios & Real Public Repository Baseline Scans
+- **`lab/` Modeled Scenarios** (`proof/run_proof.sh`, `37/37` passed in `22s` — **modeled / fixture-simulated events**, not live GitHub webhook deliveries; live GitHub webhook verification requires a separate lab repository with a second account):
+  - `L10` *(modeled)* (Fork & Dependabot PRs skip comment mutation on read-only tokens, zero cloud credentials): `exit=0`, `decision_hash=d2d39ee7cb29`.
+  - `L16` *(modeled)* (`merge_group` base SHA evaluation: clean=0, regression=1): `exit=1`, `decision_hash=daa034afb5ba`.
+  - `L18` *(modeled)* (Direct-push default-branch drift detected under `scope: full`): `exit=1`, `decision_hash=97ccc52c477c`.
+- **Read-Only Local Public Repository Baseline Scans** (non-shallow read-only local clones, zero modifications, and **no contact with maintainers**; only aggregate baselined counts by tool and severity are recorded below):
+
+| Repository | Ref / Commit | Tools Run | Total | Critical | High | Medium | Low | Baseline `integrity_hash` |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| **spf13/cobra** | `main` (`27be41434d81`) | `trivy@v0.77.0`, `gitleaks@v8.30.1`, `ratchet-rules` | `0` | `0` | `0` | `0` | `0` | `4f53cda18c2b...` |
+| **BurntSushi/toml** | `master` (`d733fc535e4a`) | `trivy@v0.77.0`, `gitleaks@v8.30.1`, `ratchet-rules` | `0` | `0` | `0` | `0` | `0` | `4f53cda18c2b...` |
 
 ### Live `v1.0.0` Supply-Chain Release Receipt
 - **Release Tag**: `v1.0.0` (commit `ae33e5f61407bd99169b0bd4f289cb7538fa97c0`)

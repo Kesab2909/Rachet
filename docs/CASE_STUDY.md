@@ -1,5 +1,7 @@
 # Ratchet Architecture & Benchmark Case Study
 
+> _Note: This is a lab and public-repository technical study (not a paid or external client engagement). All SOC 2 control mappings (`CC6.1`, `CC7.1`, `CC7.2`, `CC8.1`) are for auditor review only and do not constitute compliance certification._
+
 ## 1. Problem Statement
 Engineering teams adopting security scanners (`zizmor`, Checkov, Trivy, Gitleaks) on brownfield repositories face two recurring failure modes:
 - **Alert fatigue & broken builds**: Enabling strict blocking on legacy debt halts unrelated pull requests, while disabling blocking permits net-new regressions.

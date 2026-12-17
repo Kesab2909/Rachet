@@ -1,9 +1,15 @@
 # Ratchet
 
-**Ratchet** is a single-binary, CI-agnostic pre-merge security ratchet and tamper-evident evidence gate (`CGO_ENABLED=0`, zero runtime dependencies). It enforces monotonic security debt burn-down across GitHub Actions, IaC, containers, and secrets (`zizmor`, Checkov, Trivy, Gitleaks), with optional live AWS IAM OIDC trust verification (`R001-LIVE`) and deterministic S3 decision receipt persistence.
+**Ratchet** is a single-binary (`CGO_ENABLED=0`), CI-agnostic pre-merge security ratchet and tamper-evident evidence gate. It tracks existing `zizmor`, Checkov, Trivy, and Gitleaks debt by structural anchor (`PrimaryKey` + `DetailHash`), blocks only net-new regressions, and adds **~41 ms median overhead (`1.07%` of a ~3.8 s gate)** on GitHub-hosted runners ([`VERIFIED.md`](VERIFIED.md) · [`CASE_STUDY.md`](docs/CASE_STUDY.md)).
 
-- Existing baselined debt is tracked by structural anchor (`PrimaryKey` + `DetailHash`) without blocking unrelated PRs.
-- Net-new regressions, unapproved baseline inflation, expired waivers, and newly added inline suppressions fail closed.
+```bash
+# Quickstart: baseline existing findings on main, then gate PRs locally
+ratchet baseline init --input zizmor=zizmor.sarif --target main
+ratchet check --local --target main --input zizmor=zizmor.sarif
+```
+
+- **Tamper-Evident & Target-Authoritative**: Reads `.ratchet.yml`, `.github/ratchet/baseline.json`, and waivers strictly from `origin/<target>`, with optional keyless AWS OIDC + S3 receipt persistence (`R001-LIVE`).
+- **Fail-Closed Debt Burn-Down**: Baseline deletion, unapproved inflation, expired waivers, and unapproved inline suppressions fail closed.
 
 ---
 

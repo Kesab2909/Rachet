@@ -70,6 +70,7 @@ Configure a Repository Ruleset (or Classic Branch Protection) targeting `main`:
      - `trivy` `v0.77.0` (`trivy_0.77.0_Linux-64bit.tar.gz`): `c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6`
      - `gitleaks` `v8.30.1` (`gitleaks_8.30.1_linux_x64.tar.gz`): `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb`
      - `checkov` `3.4.15` (`checkov-3.4.15-py3-none-any.whl`): `a317eefbf599a08d832dfce6bab33d38bcc229f1abdd3a818b6eccc3ffeb06f0`
+   - **Dependabot Note**: Weekly `github-actions` updates in `.github/dependabot.yml` bump pinned GitHub Action SHAs automatically, but hard-coded upstream scanner SHA-256 checksums (`zizmor`, `trivy`, `gitleaks`, `checkov`) must be updated manually whenever scanner versions change.
 
 ---
 
