@@ -152,9 +152,12 @@ Executed `zizmor@1.5.2`, `trivy@v0.77.0`, `gitleaks@v8.30.1`, and `checkov@3.4.1
   - `L10` (Fork & Dependabot PRs skip comment mutation on read-only tokens, zero cloud credentials): `exit=0`, `decision_hash=d2d39ee7cb29`.
   - `L16` (`merge_group` base SHA evaluation: clean=0, regression=1): `exit=1`, `decision_hash=daa034afb5ba`.
   - `L18` (Direct-push default-branch drift detected under `scope: full`): `exit=1`, `decision_hash=97ccc52c477c`.
-- **Read-Only Public Repository Baseline Scan** (**spf13/cobra**, commit `27be41434d8149d6d08273b751ec070ad9bf6479`, non-shallow read-only clone, zero external PRs/modifications):
+- **Read-Only Public Repository Baseline Scan #1** (**spf13/cobra**, commit `27be41434d8149d6d08273b751ec070ad9bf6479`, non-shallow read-only clone, zero external PRs/modifications):
   - Command: `ratchet check --local --target main --mode shadow --scope full`
   - Observed receipt: `verdict=pass`, `exit_code=0`, `bootstrap_mode=true`, `decision_hash=8ee076f30b85e73fc82933619881f3b3a2d4e4c72c1668508d99f8b35c71ecd6`.
+- **Read-Only Public Repository Baseline Scan #2** (**BurntSushi/toml**, branch `master`, commit `d733fc535e4a9f3c454e421a87b90ade5d49bf31`, non-shallow read-only clone, zero external PRs/modifications):
+  - Command: `ratchet check --local --target master --mode shadow --scope full`
+  - Observed receipt: `verdict=pass`, `exit_code=0`, `bootstrap_mode=true`, `decision_hash=dc03dbcd6622c22658953921d81e427804381c955fa92c3f9aa30e0cc530241f`.
 
 ### Live `v1.0.0` Supply-Chain Release Receipt
 - **Release Tag**: `v1.0.0` (commit `ae33e5f61407bd99169b0bd4f289cb7538fa97c0`)
