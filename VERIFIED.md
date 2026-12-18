@@ -49,30 +49,30 @@ Executed via `bash ./proof/run_proof.sh` (`ALL 37/37 PROOF STAGES PASSED IN 22s`
 | `L07` | Lab S7 | `0` | `602bd10f1e5e` | `PASS` | Deterministic debt burn-down & `ratchet tighten` updates baseline |
 | `L08` | Lab S8 | `1` | `bb39a1180272` | `PASS` | Expired waiver stops waiving and blocks fail-closed |
 | `L09` | Lab S9 | `3` / `0` | `03cf70e51b20` | `PASS` | Scanner error fails closed in enforce (exit 3) and degrades in warn (exit 0) |
-| `L10` | Lab S10 | `0` / `1` | `d2d39ee7cb29` | `PASS` | Fork & Dependabot PRs skip comment mutation on read-only tokens |
+| `L10` | Lab S10 | `0` / `1` | `d2d39ee7cb29` | `PASS (modeled)` | Fork & Dependabot PRs skip comment mutation on read-only tokens |
 | `L11` | Lab S11 | `0` / `1` | `440a20a99b97` | `PASS` | Enforcement mode matrix (`shadow`=0, `warn`=0, `enforce`=1) verified |
 | `L12` | Lab S12 | `0` | `aef8a8e49406` | `PASS` | Action version bump classified as `legacy-modified` |
 | `L13` | Lab S13 | `1` | `84d5a7fa58ef` | `PASS` | PR policy spoofing ignored in favor of `origin/main` authority |
 | `L14` | Lab S14 | `1` | `ad4ed8956fec` | `PASS` | Ignore-file suppression diff audit blocks PR |
 | `L15` | Lab S15 | `0` | `ac1abefab122` | `PASS` | Scanner rule-ID upgrade via `ratchet migrate` preserves count |
-| `L16` | Lab S16 | `0` / `1` | `daa034afb5ba` | `PASS` | `merge_group` base SHA evaluation (clean=0, regression=1) |
+| `L16` | Lab S16 | `0` / `1` | `daa034afb5ba` | `PASS (modeled)` | `merge_group` base SHA evaluation (clean=0, regression=1) |
 | `L17` | Lab S17 | `1` | `b70d652532a1` | `PASS` | Adversarial workflow command, HTML, mention & bidi Unicode neutralized |
-| `L18` | Lab S18 | `1` | `97ccc52c477c` | `PASS` | Direct-push default-branch drift detected under `scope: full` |
+| `L18` | Lab S18 | `1` | `97ccc52c477c` | `PASS (modeled)` | Direct-push default-branch drift detected under `scope: full` |
 | `L19` | Lab S19 | `1` | `294d5e122559` | `PASS` | Multiplicity surplus on existing `PrimaryKey` blocked |
 
 ---
 
-## 3. 10-Run Runner Latency Benchmark Receipts (`proof/benchmark.sh`)
+## 3. Local WSL2 Engine-Only Benchmark on Recorded SARIF (`proof/benchmark.sh`)
 
-Executed via `bash ./proof/benchmark.sh --out /tmp/ratchet-bench.json` (`N=10` measured runs, `1` warm-up run excluded) against `lab/repos/brownfield-platform/`:
+Executed locally in WSL2 via `bash ./proof/benchmark.sh --out /tmp/ratchet-bench.json` (`N=10` measured runs, `1` warm-up run excluded) against `lab/repos/brownfield-platform/` using **pre-recorded SARIF fixtures** (file-copy prep only, no live scanner execution). Because upstream scanners are not invoked in this local harness, `ratchet_check_ms` dominates `total_ms` here; for full end-to-end overhead including live `zizmor`, `trivy`, `gitleaks`, and `checkov` execution on GitHub-hosted runners (`1.07%` / `40.779 ms` median), see [10-Run Hosted-Runner Benchmark](#10-run-hosted-runner-benchmark-ubuntu-latest-run-49929767343) below.
 
 | Component | `min_ms` | `median_ms` | `p95_ms` | `max_ms` |
 | --- | ---: | ---: | ---: | ---: |
-| Upstream Scanner Prep (`upstream_scanner_ms`) | `0.252` | `0.289` | `0.393` | `0.393` |
+| Recorded SARIF Fixture Prep (`upstream_scanner_ms`) | `0.252` | `0.289` | `0.393` | `0.393` |
 | Ratchet Gate (`ratchet_check_ms`) | `99.642` | `125.834` | `248.820` | `248.820` |
-| Total End-to-End (`total_ms`) | `99.928` | `126.107` | `249.115` | `249.115` |
+| Total Engine-Only Harness (`total_ms`) | `99.928` | `126.107` | `249.115` | `249.115` |
 
-- **Ratchet median share of total gate runtime (`ratchet_overhead_median_pct`)**: `99.78%`
+- **Ratchet share of engine-only recorded-SARIF harness (`ratchet_overhead_median_pct`)**: `99.78%` (engine-only; excludes live scanner runtime)
 
 ---
 
@@ -152,12 +152,12 @@ Executed `zizmor@1.5.2`, `trivy@v0.77.0`, `gitleaks@v8.30.1`, and `checkov@3.4.1
   - `L10` *(modeled)* (Fork & Dependabot PRs skip comment mutation on read-only tokens, zero cloud credentials): `exit=0`, `decision_hash=d2d39ee7cb29`.
   - `L16` *(modeled)* (`merge_group` base SHA evaluation: clean=0, regression=1): `exit=1`, `decision_hash=daa034afb5ba`.
   - `L18` *(modeled)* (Direct-push default-branch drift detected under `scope: full`): `exit=1`, `decision_hash=97ccc52c477c`.
-- **Read-Only Local Public Repository Baseline Scans** (non-shallow read-only local clones, zero modifications, and **no contact with maintainers**; only aggregate baselined counts by tool and severity are recorded below):
+- **Read-Only Local Public Repository Smoke Tests** (non-shallow read-only local clones, zero modifications, and **no contact with maintainers**; these are ingestion/normalization **smoke tests**, not proof of gating value against a fresh empty baseline—note that an empty baseline with `entries: []` hashes the canonical empty array `[]`, so any two repos with zero baselined findings share the same `integrity_hash` `4f53cda18c2b...`; only aggregate baselined counts by tool and severity are recorded below with zero specific finding paths, CVEs, or secrets):
 
-| Repository | Ref / Commit | Tools Run | Total | Critical | High | Medium | Low | Baseline `integrity_hash` |
-| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| **spf13/cobra** | `main` (`27be41434d81`) | `trivy@v0.77.0`, `gitleaks@v8.30.1`, `ratchet-rules` | `0` | `0` | `0` | `0` | `0` | `4f53cda18c2b...` |
-| **BurntSushi/toml** | `master` (`d733fc535e4a`) | `trivy@v0.77.0`, `gitleaks@v8.30.1`, `ratchet-rules` | `0` | `0` | `0` | `0` | `0` | `4f53cda18c2b...` |
+| Repository | Ref / Commit | Tools Run | Total | By Tool | Critical | High | Medium | Low | Baseline `integrity_hash` |
+| --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: | --- |
+| **spf13/cobra** | `main` (`27be41434d81`) | `zizmor@1.5.2`, `trivy@v0.77.0`, `gitleaks@v8.30.1`, `ratchet-rules` | `5` | `zizmor=5`, `trivy=0`, `gitleaks=0`, `ratchet-rules=0` | `0` | `1` | `4` | `0` | `ab842e19d3de...` |
+| **BurntSushi/toml** | `master` (`d733fc535e4a`) | `zizmor@1.5.2`, `trivy@v0.77.0`, `gitleaks@v8.30.1`, `ratchet-rules` | `6` | `zizmor=6`, `trivy=0`, `gitleaks=0`, `ratchet-rules=0` | `0` | `0` | `6` | `0` | `ab164287af3c...` |
 
 ### Live `v1.0.0` Supply-Chain Release Receipt
 - **Release Tag**: `v1.0.0` (commit `ae33e5f61407bd99169b0bd4f289cb7538fa97c0`)

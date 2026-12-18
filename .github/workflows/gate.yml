@@ -68,21 +68,6 @@ on:
         required: false
         type: boolean
         default: true
-      aws_region:
-        description: 'Optional AWS region for live OIDC verification and S3 evidence upload.'
-        required: false
-        type: string
-        default: ''
-      aws_role_arn:
-        description: 'Optional AWS IAM role ARN for OIDC federation.'
-        required: false
-        type: string
-        default: ''
-      evidence_bucket:
-        description: 'Optional S3 bucket name for pre-merge evidence receipt upload.'
-        required: false
-        type: string
-        default: ''
     outputs:
       verdict:
         description: 'Ratchet gate verdict (pass|block).'
@@ -124,9 +109,6 @@ jobs:
           INPUT_BASELINE_PATH: ${{ inputs.baseline_path }}
           INPUT_WAIVERS_PATH: ${{ inputs.waivers_path }}
           INPUT_MIGRATION_MAP_PATH: ${{ inputs.migration_map_path }}
-          INPUT_AWS_REGION: ${{ inputs.aws_region }}
-          INPUT_AWS_ROLE_ARN: ${{ inputs.aws_role_arn }}
-          INPUT_EVIDENCE_BUCKET: ${{ inputs.evidence_bucket }}
         run: |
           set -euo pipefail
 
@@ -155,32 +137,11 @@ jobs:
           validate_rel_path "waivers_path" "$INPUT_WAIVERS_PATH"
           validate_rel_path "migration_map_path" "$INPUT_MIGRATION_MAP_PATH"
 
-          if [[ -n "$INPUT_AWS_REGION" && ! "$INPUT_AWS_REGION" =~ ^[a-z]{2}-[a-z]+-[0-9]+$ ]]; then
-            echo "::error::Invalid aws_region: '${INPUT_AWS_REGION}'" >&2
-            exit 4
-          fi
-          if [[ -n "$INPUT_AWS_ROLE_ARN" && ! "$INPUT_AWS_ROLE_ARN" =~ ^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$ ]]; then
-            echo "::error::Invalid aws_role_arn: '${INPUT_AWS_ROLE_ARN}'" >&2
-            exit 4
-          fi
-          if [[ -n "$INPUT_EVIDENCE_BUCKET" && ! "$INPUT_EVIDENCE_BUCKET" =~ ^[a-z0-9.-]{3,63}$ ]]; then
-            echo "::error::Invalid evidence_bucket: '${INPUT_EVIDENCE_BUCKET}'" >&2
-            exit 4
-          fi
-
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Configure AWS credentials (OIDC role)
-        if: inputs.aws_region != '' && inputs.aws_role_arn != '' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
-        with:
-          aws-region: ${{ inputs.aws_region }}
-          role-to-assume: ${{ inputs.aws_role_arn }}
-          role-session-name: ratchet-gate-${{ github.run_id }}
 
       - name: Run upstream scanners
         id: scanners
@@ -276,8 +237,6 @@ jobs:
       - name: Run Ratchet Pre-Merge Security Gate
         id: ratchet
         uses: Kesab2909/ratchet/action@91089d4ef7cf3e1e28779cbd97764255b2ea632b # v1.0.2
-        env:
-          RATCHET_EVIDENCE_BUCKET: ${{ inputs.evidence_bucket }}
         with:
           version: ${{ inputs.version }}
           ratchet_sha256sums_sha256: ${{ inputs.ratchet_sha256sums_sha256 }}

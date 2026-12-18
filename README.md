@@ -1,6 +1,6 @@
 # Ratchet
 
-**Ratchet** is a single-binary (`CGO_ENABLED=0`), CI-agnostic pre-merge security ratchet and tamper-evident evidence gate. It tracks existing `zizmor`, Checkov, Trivy, and Gitleaks debt by structural anchor (`PrimaryKey` + `DetailHash`), blocks only net-new regressions, and adds **~41 ms median overhead (`1.07%` of a ~3.8 s gate)** on GitHub-hosted runners ([`VERIFIED.md`](VERIFIED.md) · [`CASE_STUDY.md`](docs/CASE_STUDY.md)).
+**Ratchet** is a single-binary (`CGO_ENABLED=0`), CI-agnostic pre-merge security ratchet and integrity-checked evidence gate. It tracks existing `zizmor`, Checkov, Trivy, and Gitleaks debt by structural anchor (`PrimaryKey` + `DetailHash`), blocks only net-new regressions, and adds **~41 ms median overhead (`1.07%` of a ~3.8 s gate)** on GitHub-hosted runners ([`VERIFIED.md`](VERIFIED.md) · [`CASE_STUDY.md`](docs/CASE_STUDY.md)).
 
 ```bash
 # Quickstart: baseline existing findings on main, then gate PRs locally
