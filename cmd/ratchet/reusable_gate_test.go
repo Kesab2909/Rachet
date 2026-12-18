@@ -92,9 +92,6 @@ func TestReusableGateWorkflowContractAndSecurity(t *testing.T) {
 		{"enable_gitleaks", "boolean"},
 		{"upload_sarif", "boolean"},
 		{"comment", "boolean"},
-		{"aws_region", "string"},
-		{"aws_role_arn", "string"},
-		{"evidence_bucket", "string"},
 	}
 	for _, tc := range expectedInputs {
 		t.Run("input_"+tc.name, func(t *testing.T) {
@@ -117,9 +114,9 @@ func TestReusableGateWorkflowContractAndSecurity(t *testing.T) {
 		}
 	}
 	rawLower := strings.ToLower(string(raw))
-	for _, forbidden := range []string{"aws_access_key_id", "aws_secret_access_key", "aws-access-key-id", "aws-secret-access-key"} {
+	for _, forbidden := range []string{"aws_access_key_id", "aws_secret_access_key", "aws-access-key-id", "aws-secret-access-key", "configure-aws-credentials", "aws_region", "aws_role_arn", "evidence_bucket"} {
 		if strings.Contains(rawLower, forbidden) {
-			t.Fatalf("gate.yml must not reference static AWS credential %q (OIDC-only)", forbidden)
+			t.Fatalf("gate.yml must not reference cloud/AWS credential or input %q (keep gate.yml contents: read only)", forbidden)
 		}
 	}
 

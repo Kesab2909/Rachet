@@ -99,7 +99,7 @@ Ratchet's `internal/cloud/aws/` package inspects live IAM OIDC trust policies (`
    Review `deploy/aws-terraform/main.tf`, `deploy/aws-terraform/variables.tf`, and `deploy/aws-terraform/outputs.tf`, then apply with Terraform to create the S3 evidence bucket and least-privilege verifier role (`role_arn`, `evidence_bucket`, `aws_region`).
 2. **Configure GitHub Variables & Secrets**:
    - Repository variable `AWS_REGION` (e.g., `ap-southeast-2`).
-   - Optional OIDC role ARN (`aws_role_arn` input on `.github/workflows/gate.yml` or `vars.AWS_ROLE_ARN`) for non-fork runs.
+   - Optional OIDC role ARN (`vars.AWS_ROLE_ARN` for `.github/workflows/proof.yml` main-branch evidence publishing, or `aws.verify_oidc_roles` in `.ratchet.yml`).
    - Optional `RATCHET_EVIDENCE_BUCKET` (or `aws.evidence_bucket` in `.ratchet.yml`).
 3. **Configure `.ratchet.yml` (`aws` block)**:
    ```yaml
